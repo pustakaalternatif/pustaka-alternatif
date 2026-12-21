@@ -18,7 +18,9 @@ export const supabaseClient = SUPABASE_URL && SUPABASE_ANON_KEY
 export const hasSupabaseConfig = Boolean(supabaseClient);
 
 const ORDER_STORAGE_KEY = 'ruangbaca.orders.v2';
+const ORDER_SEQ_STORAGE_KEY = 'ruangbaca.orders.seq.v1';
 const SETTINGS_STORAGE_KEY = 'ruangbaca.settings.v1';
+const VISITOR_ID_STORAGE_KEY = 'pa_visitor_id_v1';
 
 export const defaultSiteSettings = {
   publisherName: 'Pustaka Alternatif Indonesia',
@@ -336,6 +338,81 @@ export async function loadOrders() {
   return (data || []).map(mapOrder);
 }
 
+export function getOrCreateVisitorId() {
+  try {
+    let id = window.localStorage.getItem(VISITOR_ID_STORAGE_KEY);
+    if (!id) {
+      id = `v_${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`}`;
+      window.localStorage.setItem(VISITOR_ID_STORAGE_KEY, id);
+    }
+    return id;
+  } catch {
+    return `v_mem_${Date.now()}`;
+  }
+}
+
+export async function recordSiteVisit() {
+  if (!supabaseClient) return { ok: false, source: 'local' };
+  const visitorId = getOrCreateVisitorId();
+  const { error } = await supabaseClient.rpc('record_site_visit', {
+    p_visitor_id: visitorId,
+  });
+  if (error) {
+    return { ok: false, source: 'local', error: error.message };
+  }
+  return { ok: true, source: 'supabase' };
+}
+
+export async function recordVisitDuration(seconds) {
+  if (!supabaseClient) return false;
+  const clamped = Math.max(1, Math.min(1800, Math.round(Number(seconds) || 0)));
+  if (!clamped) return false;
+  const { error } = await supabaseClient.rpc('record_visit_duration', {
+    p_seconds: clamped,
+  });
+  return !error;
+}
+
+export async function loadVisitorTraffic(sinceIsoDate) {
+  if (!supabaseClient) return { rows: [], source: 'local' };
+  let query = supabaseClient
+    .from('site_daily_traffic')
+    .select('visit_date, visits, unique_visitors, total_duration_seconds, duration_samples')
+    .order('visit_date', { ascending: true });
+  if (sinceIsoDate) {
+    query = query.gte('visit_date', sinceIsoDate);
+  }
+  const { data, error } = await query;
+  if (error) {
+    return { rows: [], source: 'local', error: error.message };
+  }
+  return { rows: data || [], source: 'supabase' };
+}
+
+const nextLocalOrderCode = (orders = []) => {
+  let maxNum = 0;
+  try {
+    const stored = Number(window.localStorage.getItem(ORDER_SEQ_STORAGE_KEY) || 0);
+    if (Number.isInteger(stored) && stored > maxNum) maxNum = stored;
+  } catch {
+    // ignore storage errors
+  }
+  orders.forEach((item) => {
+    const match = /^PA-(\d+)$/i.exec(String(item?.id || '').trim());
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isInteger(n) && n > maxNum) maxNum = n;
+    }
+  });
+  const next = maxNum + 1;
+  try {
+    window.localStorage.setItem(ORDER_SEQ_STORAGE_KEY, String(next));
+  } catch {
+    // ignore storage errors
+  }
+  return `PA-${next}`;
+};
+
 export async function createOrder(order) {
   const quantity = Number(order.quantity);
   const priceIdr = Number(order.priceIdr ?? order.unitPriceIdr ?? 0);
@@ -343,52 +420,89 @@ export async function createOrder(order) {
   if (!Number.isSafeInteger(priceIdr) || priceIdr < 1) throw new Error('Harga buku belum ditetapkan oleh admin.');
   const totalPriceIdr = priceIdr * quantity;
   if (!Number.isSafeInteger(totalPriceIdr)) throw new Error('Total harga terlalu besar.');
-  const id = `ord_${globalThis.crypto?.randomUUID?.() || Date.now()}`;
+
+  const cleanName = String(order.name ?? '').trim();
+  const cleanPhone = String(order.phone ?? '').trim();
+  const cleanAddress = String(order.address ?? '').trim();
+  const cleanLocation = String(order.location ?? '').trim() || cleanAddress;
+  const cleanNote = String(order.note ?? '').trim();
+
+  if (cleanName.length < 2) throw new Error('Nama lengkap minimal 2 karakter.');
+  if (cleanPhone.length < 7) throw new Error('Nomor WhatsApp minimal 7 digit.');
+  if (cleanAddress.length < 5) throw new Error('Alamat pengiriman minimal 5 karakter.');
+
   const createdAt = new Date().toISOString();
-  const record = {
-    id,
+  const baseRecord = {
     bookId: Number(order.bookId),
-    bookSlug: order.bookSlug,
-    bookTitle: order.bookTitle,
-    author: order.author,
+    bookSlug: String(order.bookSlug ?? '').trim(),
+    bookTitle: String(order.bookTitle ?? '').trim(),
+    author: String(order.author ?? '').trim(),
     quantity,
     priceIdr,
     totalPriceIdr,
     price: currency(priceIdr),
     totalPrice: currency(totalPriceIdr),
-    name: order.name.trim(),
-    phone: order.phone.trim(),
-    address: order.address.trim(),
-    location: order.location.trim(),
-    note: order.note?.trim() || '',
+    name: cleanName,
+    phone: cleanPhone,
+    address: cleanAddress,
+    location: cleanLocation,
+    note: cleanNote,
     status: 'Baru',
     createdAt,
   };
 
   if (supabaseClient) {
+    // Preferred path: atomic server-side RPC that assigns PA-1, PA-2, ...
+    const { data: rpcData, error: rpcError } = await supabaseClient.rpc('place_order', {
+      p_book_id: baseRecord.bookId,
+      p_quantity: quantity,
+      p_name: baseRecord.name,
+      p_phone: baseRecord.phone,
+      p_address: baseRecord.address,
+      p_location: baseRecord.location,
+      p_note: baseRecord.note,
+    });
+
+    if (!rpcError && rpcData) {
+      const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+      return mapOrder(row);
+    }
+
+    // Only fall back to direct insert if the place_order RPC hasn't been migrated yet.
+    const rpcMissing = rpcError && (
+      rpcError.code === 'PGRST202'
+      || rpcError.code === '42883'
+      || /could not find the function/i.test(rpcError.message || '')
+    );
+    if (!rpcMissing && rpcError) {
+      assertNoError(rpcError);
+    }
+
+    const fallbackId = `PA-${Date.now().toString().slice(-6)}`;
     const payload = {
-      id: record.id,
-      book_id: record.bookId,
-      book_slug: record.bookSlug,
-      book_title: record.bookTitle,
-      book_author: record.author,
+      id: fallbackId,
+      book_id: baseRecord.bookId,
+      book_slug: baseRecord.bookSlug,
+      book_title: baseRecord.bookTitle,
+      book_author: baseRecord.author,
       unit_price_idr: priceIdr,
       total_price_idr: totalPriceIdr,
       quantity,
-      name: record.name,
-      phone: record.phone,
-      address: record.address,
-      location: record.location,
-      note: record.note,
+      name: baseRecord.name,
+      phone: baseRecord.phone,
+      address: baseRecord.address,
+      location: baseRecord.location,
+      note: baseRecord.note,
       status: 'Baru',
       created_at: createdAt,
     };
     const { error } = await supabaseClient.from('orders').insert(payload);
     assertNoError(error);
-    return record;
+    return { id: fallbackId, ...baseRecord };
   }
 
   const orders = localOrders();
+  const record = { id: nextLocalOrderCode(orders), ...baseRecord };
   saveLocalOrders([record, ...orders]);
   return record;
 }

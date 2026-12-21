@@ -55,7 +55,10 @@ import {
   loadAdminProfile,
   loadOrders,
   loadSiteData,
+  loadVisitorTraffic,
   parseRupiah,
+  recordSiteVisit,
+  recordVisitDuration,
   renameCategory as renameCategoryRecord,
   requestPasswordRecoveryOtp,
   saveSiteSettings,
@@ -69,6 +72,8 @@ import {
   uploadBookCover,
   verifyRecoveryOtpAndSetPassword,
 } from './lib/backend.js';
+import { RichTextEditor } from './components/RichTextEditor.jsx';
+import { hasHtmlTags, sanitizeInlineHtml, sanitizeRichHtml, stripHtml } from './lib/richText.js';
 
 const image = (name) => `/assets/${name}`;
 const DEFAULT_WHATSAPP = '+6287865997529';
@@ -389,14 +394,35 @@ function App() {
     return () => { active = false; };
   }, [authState.profile?.user_id]);
 
+  const lastTrackedRouteRef = useRef('');
+  const visitStartRef = useRef(Date.now());
   useEffect(() => {
+    // Jangan hitung aktivitas browsing di panel admin sebagai trafik pengunjung publik
+    if (route.startsWith('/admin')) return;
+    if (lastTrackedRouteRef.current === route) return;
+    lastTrackedRouteRef.current = route;
+
+    const getJakartaDateIso = () => {
+      try {
+        return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+      } catch {
+        return new Date().toISOString().slice(0, 10);
+      }
+    };
+    const today = getJakartaDateIso();
+
+    // Catat ke Supabase agar tersimpan permanen lintas perangkat & hari sebelumnya tidak hilang
+    if (hasSupabaseConfig) {
+      recordSiteVisit().catch(() => {});
+    }
+
+    // Fallback cache lokal (dipakai jika Supabase belum dikonfigurasi/migrasi belum dijalankan)
     try {
-      const today = new Date().toISOString().slice(0, 10);
       const visitStoreKey = 'pa_realtime_visits_v2';
       let store = {};
       try {
         store = JSON.parse(localStorage.getItem(visitStoreKey) || '{}');
-      } catch (e) {
+      } catch {
         store = {};
       }
       if (!store[today]) {
@@ -404,7 +430,6 @@ function App() {
       }
       store[today].visits = (Number(store[today].visits) || 0) + 1;
 
-      // Catat pengunjung unik harian per browser session
       const sessionTodayKey = `pa_sess_seen_${today}`;
       if (!sessionStorage.getItem(sessionTodayKey)) {
         sessionStorage.setItem(sessionTodayKey, '1');
@@ -412,17 +437,32 @@ function App() {
       }
 
       localStorage.setItem(visitStoreKey, JSON.stringify(store));
-
-      // Backup legacy counter
-      const legacyKey = 'pa_visitor_logs_v1';
-      const legacy = JSON.parse(localStorage.getItem(legacyKey) || '{}');
-      legacy[today] = (legacy[today] || 0) + 1;
-      localStorage.setItem(legacyKey, JSON.stringify(legacy));
-
-      // Notifikasi real-time ke UI admin secara instan
       window.dispatchEvent(new CustomEvent('pa_realtime_visit_updated', { detail: { date: today } }));
-    } catch (e) {}
+    } catch {
+      // ignore storage errors
+    }
   }, [route]);
+
+  useEffect(() => {
+    if (!hasSupabaseConfig) return undefined;
+    const flushDuration = () => {
+      if (window.location.pathname.startsWith('/admin')) return;
+      const elapsedSec = Math.round((Date.now() - visitStartRef.current) / 1000);
+      if (elapsedSec >= 5) {
+        visitStartRef.current = Date.now();
+        recordVisitDuration(elapsedSec).catch(() => {});
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushDuration();
+    };
+    window.addEventListener('pagehide', flushDuration);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushDuration);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   const navigate = (path) => {
     window.history.pushState({}, '', path);
@@ -1076,7 +1116,11 @@ const EDITORIAL_ITALIC_TERMS = [
 const EDITORIAL_ITALIC_PATTERN = new RegExp(`(${EDITORIAL_ITALIC_TERMS.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
 const EDITORIAL_ITALIC_SET = new Set(EDITORIAL_ITALIC_TERMS.map((term) => term.toLocaleLowerCase('id')));
 function formatBookDescription(description) {
-  return String(description || '').split(EDITORIAL_ITALIC_PATTERN).map((part, index) => EDITORIAL_ITALIC_SET.has(part.toLocaleLowerCase('id')) ? <em key={index}>{part}</em> : part);
+  const raw = String(description || '');
+  if (hasHtmlTags(raw)) {
+    return <span className="rich-content-inline" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(raw) }} />;
+  }
+  return raw.split(EDITORIAL_ITALIC_PATTERN).map((part, index) => EDITORIAL_ITALIC_SET.has(part.toLocaleLowerCase('id')) ? <em key={index}>{part}</em> : part);
 }
 
 function BookDetail({ book, books, settings, navigate }) {
@@ -1084,7 +1128,7 @@ function BookDetail({ book, books, settings, navigate }) {
   const related = books.filter((item) => item.id !== book.id && item.category === book.category).slice(0, 3);
   const priceIdr = Number(book.priceIdr ?? parsePrice(book.price) ?? 0);
   const canCheckout = book.status === 'Telah terbit' && Number.isSafeInteger(priceIdr) && priceIdr > 0;
-  return <div className="detail-page"><div className="detail-breadcrumb section-shell"><button onClick={() => navigate('/katalog')}><ArrowLeft size={15} /> Kembali ke katalog</button><span>/ {book.category}</span></div><section className="detail-hero section-shell"><div className={`detail-cover detail-cover-${book.color}`}><BookCover book={book} /><span className={`status-pill ${statusClass(book.status)}`}>{book.status}</span></div><div className="detail-copy"><span className="eyebrow">{book.category} · {book.year}</span><h1>{book.longTitle || book.title}</h1><p className="detail-author">{book.author} <span>{book.authorNote && `· ${book.authorNote}`}</span></p><div className="detail-rule" /><p className="detail-description">{formatBookDescription(book.description)}</p><div className="detail-meta"><div><span>Tahun terbit</span><strong>{book.year}</strong></div><div><span>Harga</span><strong>{priceIdr > 0 ? formatPrice(priceIdr) : 'Belum ditetapkan'}</strong></div></div><div className="detail-actions"><button className="button button-dark" disabled={!canCheckout} title={!canCheckout ? 'Harga harus ditetapkan admin sebelum checkout.' : undefined} onClick={() => navigate(`/checkout/${book.slug}`)}>{canCheckout ? 'Checkout buku' : 'Belum dapat dipesan'} <ArrowUpRight size={17} /></button><a className="button button-ghost" href={whatsappHrefFor(settings)} target="_blank" rel="noreferrer">Tanya via WhatsApp</a></div></div></section><section className="related-section section-shell"><div className="section-head"><div><span className="eyebrow">Bacaan terkait</span><h2>Terus <em>menjelajah</em></h2></div><button className="text-button" onClick={() => navigate('/katalog')}>Kembali ke katalog <ArrowUpRight size={16} /></button></div><div className="related-grid">{related.map((item) => <CatalogCard key={item.id} book={item} navigate={navigate} />)}</div></section></div>;
+  return <div className="detail-page"><div className="detail-breadcrumb section-shell"><button onClick={() => navigate('/katalog')}><ArrowLeft size={15} /> Kembali ke katalog</button><span>/ {book.category}</span></div><section className="detail-hero section-shell"><div className={`detail-cover detail-cover-${book.color}`}><BookCover book={book} /><span className={`status-pill ${statusClass(book.status)}`}>{book.status}</span></div><div className="detail-copy"><span className="eyebrow">{book.category} · {book.year}</span><h1>{book.longTitle || book.title}</h1><p className="detail-author">{book.author} <span>{book.authorNote && `· ${book.authorNote}`}</span></p><div className="detail-rule" /><div className="detail-description rich-content">{formatBookDescription(book.description)}</div><div className="detail-meta"><div><span>Tahun terbit</span><strong>{book.year}</strong></div><div><span>Harga</span><strong>{priceIdr > 0 ? formatPrice(priceIdr) : 'Belum ditetapkan'}</strong></div></div><div className="detail-actions"><button className="button button-dark" disabled={!canCheckout} title={!canCheckout ? 'Harga harus ditetapkan admin sebelum checkout.' : undefined} onClick={() => navigate(`/checkout/${book.slug}`)}>{canCheckout ? 'Checkout buku' : 'Belum dapat dipesan'} <ArrowUpRight size={17} /></button><a className="button button-ghost" href={whatsappHrefFor(settings)} target="_blank" rel="noreferrer">Tanya via WhatsApp</a></div></div></section><section className="related-section section-shell"><div className="section-head"><div><span className="eyebrow">Bacaan terkait</span><h2>Terus <em>menjelajah</em></h2></div><button className="text-button" onClick={() => navigate('/katalog')}>Kembali ke katalog <ArrowUpRight size={16} /></button></div><div className="related-grid">{related.map((item) => <CatalogCard key={item.id} book={item} navigate={navigate} />)}</div></section></div>;
 }
 
 function CheckoutPage({ book, settings, navigate, onCreated, notify }) {
@@ -1139,9 +1183,9 @@ function CheckoutPage({ book, settings, navigate, onCreated, notify }) {
       <div className="checkout-page section-shell">
         <div className="checkout-success">
           <span className="success-mark"><Check size={24} /></span>
-          <span className="eyebrow">Pesanan disiapkan</span>
+          <span className="eyebrow">Pesanan disiapkan · {submitted.id}</span>
           <h1>Terima kasih, <em>{submitted.name || 'pembaca'}.</em></h1>
-          <p>Rincian <strong>{submitted.quantity} buku {book.title}</strong> dengan total <strong>{formatPrice(submitted.totalPriceIdr)}</strong> sudah siap ditinjau dan dikirim kepada penjual melalui WhatsApp.</p>
+          <p>Nomor pesanan Anda <strong className="order-code-highlight">{submitted.id}</strong>. Rincian <strong>{submitted.quantity} buku {book.title}</strong> dengan total <strong>{formatPrice(submitted.totalPriceIdr)}</strong> sudah tersimpan dan siap dikirim kepada penjual melalui WhatsApp.</p>
           <div className="checkout-contact-actions"><a className="button button-dark" href={whatsappHrefFor(settings, message)} target="_blank" rel="noreferrer"><WhatsAppIcon /> Kirim pesanan via WhatsApp</a></div>
           <button className="text-button" onClick={() => navigate('/katalog')}>Kembali ke katalog <ArrowLeft size={16} /></button>
         </div>
@@ -1218,11 +1262,15 @@ function IdeaShareButtons({ item, compact = false }) {
 function IdeaDetailPage({ item, navigate }) {
   if (!item) return <NotFound navigate={navigate} />;
   const body = item.body || item.excerpt || '';
-  const wordCount = item.wordCount || body.trim().split(/\s+/).filter(Boolean).length;
+  const bodyPlain = stripHtml(body);
+  const wordCount = item.wordCount || bodyPlain.split(/\s+/).filter(Boolean).length;
   const readingMinutes = Math.max(1, Math.ceil(wordCount / 220));
+  const renderedBody = hasHtmlTags(body)
+    ? <article className="idea-detail-copy rich-content" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(body) }} />
+    : <article className="idea-detail-copy">{body.split(/\n\s*\n/).filter((paragraph) => paragraph.trim()).map((paragraph, index) => <p key={index}>{paragraph}</p>)}</article>;
   return <div className="idea-detail-page">
     <section className="idea-detail-hero section-shell"><button className="text-button" onClick={() => navigate('/ruang-ide')}><ArrowLeft size={15} /> Kembali ke Ruang Ide</button><div className="idea-detail-heading"><span className="eyebrow">Ruang Ide / Esai</span><h1>{item.title}</h1><div className="idea-detail-meta"><span>{item.author || 'Mun’im Sirry'}</span>{item.date && <time dateTime={item.date}>{new Date(`${item.date}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</time>}<span>{readingMinutes} menit baca</span></div></div></section>
-    <main className="idea-detail-main section-shell"><div className="idea-detail-layout"><figure className="idea-detail-image">{item.image ? <img src={item.image} alt={`Ilustrasi untuk ${item.title}`} /> : <span className="idea-image-placeholder">Ruang Ide</span>}</figure><article className="idea-detail-copy">{body.split(/\n\s*\n/).filter((paragraph) => paragraph.trim()).map((paragraph, index) => <p key={index}>{paragraph}</p>)}</article></div><aside className="idea-detail-share"><span>Bagikan tulisan ini</span><IdeaShareButtons item={item} /></aside></main>
+    <main className="idea-detail-main section-shell"><div className="idea-detail-layout"><figure className="idea-detail-image">{item.image ? <img src={item.image} alt={`Ilustrasi untuk ${item.title}`} /> : <span className="idea-image-placeholder">Ruang Ide</span>}</figure>{renderedBody}</div><aside className="idea-detail-share"><span>Bagikan tulisan ini</span><IdeaShareButtons item={item} /></aside></main>
   </div>;
 }
 
@@ -1230,15 +1278,15 @@ function IdeasPage({ settings, navigate }) {
   const entries = (settings.editorialIdeas || []).filter((item) => item.status === 'Terbit').slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const renderIdeaCard = (item, index, variant = 'standard') => {
     const body = item.body || '';
-    const excerpt = item.excerpt || body.split(/\n\s*\n/)[0] || '';
-    const wordCount = item.wordCount || body.trim().split(/\s+/).filter(Boolean).length;
+    const excerpt = item.excerpt || stripHtml(body).split(/\n\s*\n/)[0] || '';
+    const wordCount = item.wordCount || stripHtml(body).split(/\s+/).filter(Boolean).length;
     const readingMinutes = Math.max(1, Math.ceil(wordCount / 220));
     const openDetail = () => navigate(`/ruang-ide/${ideaSlug(item)}`);
     const handleKeyDown = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDetail(); } };
     return <article className={`idea-card idea-card-${variant}`} key={item.id || `${item.author}-${index}`} role="link" tabIndex="0" onClick={openDetail} onKeyDown={handleKeyDown}>
       <div className="idea-card-image">{item.image ? <img src={item.image} alt={`Ilustrasi untuk ${item.title}`} loading="lazy" /> : <span className="idea-image-placeholder">Ruang Ide</span>}<span className="idea-card-number">{String(index + 1).padStart(2, '0')}</span><div className="idea-image-overlay"><span>Bagikan</span><IdeaShareButtons item={item} compact /></div></div>
       <div className="idea-card-body"><div className="idea-meta"><span>{item.author || 'Mun’im Sirry'}</span>{item.date && <time dateTime={item.date}>{new Date(`${item.date}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</time>}</div>
-        <h3>{item.title}</h3><p className="idea-excerpt">{excerpt}</p>
+        <h3>{item.title}</h3>{hasHtmlTags(excerpt) ? <p className="idea-excerpt" dangerouslySetInnerHTML={{ __html: sanitizeInlineHtml(excerpt) }} /> : <p className="idea-excerpt">{excerpt}</p>}
         <div className="idea-card-footer"><span>{readingMinutes} menit baca</span><button className="idea-read-button" type="button" onClick={(event) => { event.stopPropagation(); openDetail(); }}>Baca tulisan <ArrowUpRight size={15} /></button></div>
       </div>
     </article>;
@@ -1394,27 +1442,62 @@ function AdminShell({
   );
 }
 
-function getVisitorTelemetry(range) {
-  const now = new Date();
-  let localHits = {};
-  try {
-    localHits = JSON.parse(localStorage.getItem('pa_realtime_visits_v2') || '{}');
-  } catch (e) {
-    localHits = {};
-  }
+const formatDurationLabel = (seconds) => {
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  if (!s) return '0m 00s';
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}m ${String(rem).padStart(2, '0')}s`;
+};
 
-  let legacyHits = {};
+const toJakartaIsoDate = (date) => {
   try {
-    legacyHits = JSON.parse(localStorage.getItem('pa_visitor_logs_v1') || '{}');
-  } catch (e) {
-    legacyHits = {};
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+};
+
+function getVisitorTelemetry(range, remoteRows = [], dataSource = 'local') {
+  const now = new Date();
+  const useRemote = dataSource === 'supabase';
+  const remoteMap = {};
+  (remoteRows || []).forEach((row) => {
+    const key = String(row.visit_date || '').slice(0, 10);
+    if (!key) return;
+    remoteMap[key] = {
+      visits: Number(row.visits) || 0,
+      unique: Number(row.unique_visitors) || 0,
+      durationSec: Number(row.total_duration_seconds) || 0,
+      durationSamples: Number(row.duration_samples) || 0,
+    };
+  });
+
+  let localHits = {};
+  let legacyHits = {};
+  if (!useRemote) {
+    try {
+      localHits = JSON.parse(localStorage.getItem('pa_realtime_visits_v2') || '{}');
+    } catch {
+      localHits = {};
+    }
+    try {
+      legacyHits = JSON.parse(localStorage.getItem('pa_visitor_logs_v1') || '{}');
+    } catch {
+      legacyHits = {};
+    }
   }
 
   const getDayData = (iso) => {
+    if (useRemote) {
+      return remoteMap[iso] || { visits: 0, unique: 0, durationSec: 0, durationSamples: 0 };
+    }
     if (localHits[iso]) {
       return {
         visits: Number(localHits[iso].visits) || 0,
         unique: Number(localHits[iso].uniques) || 0,
+        durationSec: 0,
+        durationSamples: 0,
       };
     }
     if (legacyHits[iso]) {
@@ -1422,21 +1505,29 @@ function getVisitorTelemetry(range) {
       return {
         visits: legacyCount,
         unique: Math.max(0, Math.min(legacyCount, Math.round(legacyCount * 0.8))),
+        durationSec: 0,
+        durationSamples: 0,
       };
     }
-    // Jika tidak ada data pada tanggal sebelumnya, jangan dibuat (harus murni 0)
-    return { visits: 0, unique: 0 };
+    return { visits: 0, unique: 0, durationSec: 0, durationSamples: 0 };
   };
 
   const dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
   const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+  const computeAvgDuration = (items) => {
+    const totalSec = items.reduce((acc, p) => acc + (p.durationSec || 0), 0);
+    const samples = items.reduce((acc, p) => acc + (p.durationSamples || 0), 0);
+    if (samples > 0) return formatDurationLabel(totalSec / samples);
+    return useRemote ? '—' : '0m 00s';
+  };
 
   if (range === '7d') {
     const days = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(d.getDate() - i);
-      const iso = d.toISOString().slice(0, 10);
+      const iso = toJakartaIsoDate(d);
       const dayIdx = d.getDay();
       const dayName = dayNames[dayIdx];
       const dateNum = d.getDate();
@@ -1452,6 +1543,8 @@ function getVisitorTelemetry(range) {
         label: isToday ? 'Hari ini' : `${dateNum} ${monthName}`,
         visits: record.visits,
         unique: record.unique,
+        durationSec: record.durationSec,
+        durationSamples: record.durationSamples,
         isToday,
       });
     }
@@ -1465,8 +1558,8 @@ function getVisitorTelemetry(range) {
       points: days,
       totalVisits,
       totalUnique,
-      avgDuration: totalVisits > 0 ? '3m 14s' : '0m 00s',
-      growth: totalVisits > 0 ? '+100%' : '0%',
+      avgDuration: computeAvgDuration(days),
+      growth: totalVisits > 0 ? 'Aktif' : '0%',
       peak,
     };
   }
@@ -1476,7 +1569,7 @@ function getVisitorTelemetry(range) {
     for (let i = 29; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(d.getDate() - i);
-      const iso = d.toISOString().slice(0, 10);
+      const iso = toJakartaIsoDate(d);
       const isToday = i === 0;
       const dateNum = d.getDate();
       const monthName = monthNames[d.getMonth()];
@@ -1491,6 +1584,8 @@ function getVisitorTelemetry(range) {
         label: showLabel ? (isToday ? 'Hari ini' : `${dateNum} ${monthName}`) : '',
         visits: record.visits,
         unique: record.unique,
+        durationSec: record.durationSec,
+        durationSamples: record.durationSamples,
         isToday,
       });
     }
@@ -1504,8 +1599,8 @@ function getVisitorTelemetry(range) {
       points: days,
       totalVisits,
       totalUnique,
-      avgDuration: totalVisits > 0 ? '2m 58s' : '0m 00s',
-      growth: totalVisits > 0 ? '+100%' : '0%',
+      avgDuration: computeAvgDuration(days),
+      growth: totalVisits > 0 ? 'Aktif' : '0%',
       peak,
     };
   }
@@ -1517,22 +1612,35 @@ function getVisitorTelemetry(range) {
   const points = monthNames.map((m, idx) => {
     let mVisits = 0;
     let mUnique = 0;
+    let mDurationSec = 0;
+    let mDurationSamples = 0;
     const prefix = `${yearNum}-${String(idx + 1).padStart(2, '0')}`;
 
-    Object.keys(localHits).forEach((dateStr) => {
-      if (dateStr.startsWith(prefix)) {
-        mVisits += Number(localHits[dateStr].visits) || 0;
-        mUnique += Number(localHits[dateStr].uniques) || 0;
-      }
-    });
+    if (useRemote) {
+      Object.keys(remoteMap).forEach((dateStr) => {
+        if (dateStr.startsWith(prefix)) {
+          mVisits += remoteMap[dateStr].visits;
+          mUnique += remoteMap[dateStr].unique;
+          mDurationSec += remoteMap[dateStr].durationSec;
+          mDurationSamples += remoteMap[dateStr].durationSamples;
+        }
+      });
+    } else {
+      Object.keys(localHits).forEach((dateStr) => {
+        if (dateStr.startsWith(prefix)) {
+          mVisits += Number(localHits[dateStr].visits) || 0;
+          mUnique += Number(localHits[dateStr].uniques) || 0;
+        }
+      });
 
-    Object.keys(legacyHits).forEach((dateStr) => {
-      if (dateStr.startsWith(prefix) && !localHits[dateStr]) {
-        const c = Number(legacyHits[dateStr]) || 0;
-        mVisits += c;
-        mUnique += Math.max(0, Math.min(c, Math.round(c * 0.8)));
-      }
-    });
+      Object.keys(legacyHits).forEach((dateStr) => {
+        if (dateStr.startsWith(prefix) && !localHits[dateStr]) {
+          const c = Number(legacyHits[dateStr]) || 0;
+          mVisits += c;
+          mUnique += Math.max(0, Math.min(c, Math.round(c * 0.8)));
+        }
+      });
+    }
 
     return {
       id: `${yearNum}-${idx + 1}`,
@@ -1541,6 +1649,8 @@ function getVisitorTelemetry(range) {
       label: m,
       visits: mVisits,
       unique: mUnique,
+      durationSec: mDurationSec,
+      durationSamples: mDurationSamples,
       isCurrentMonth: idx === curMonth,
     };
   });
@@ -1554,15 +1664,16 @@ function getVisitorTelemetry(range) {
     points,
     totalVisits,
     totalUnique,
-    avgDuration: totalVisits > 0 ? '3m 22s' : '0m 00s',
-    growth: totalVisits > 0 ? '+100%' : '0%',
+    avgDuration: computeAvgDuration(points),
+    growth: totalVisits > 0 ? 'Aktif' : '0%',
     peak,
   };
 }
 
-function getSmoothPath(coords) {
+function getSmoothPath(coords, minY = -Infinity, maxY = Infinity) {
   if (!coords || coords.length === 0) return '';
   if (coords.length === 1) return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+  const clamp = (val) => Math.max(minY, Math.min(maxY, val));
   let path = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
   for (let i = 0; i < coords.length - 1; i++) {
     const p0 = coords[i === 0 ? i : i - 1];
@@ -1571,9 +1682,9 @@ function getSmoothPath(coords) {
     const p3 = coords[i + 2 < coords.length ? i + 2 : i + 1];
     const tension = 0.18;
     const cp1x = p1.x + (p2.x - p0.x) * tension;
-    const cp1y = p1.y + (p2.y - p0.y) * tension;
+    const cp1y = clamp(p1.y + (p2.y - p0.y) * tension);
     const cp2x = p2.x - (p3.x - p1.x) * tension;
-    const cp2y = p2.y - (p3.y - p1.y) * tension;
+    const cp2y = clamp(p2.y - (p3.y - p1.y) * tension);
     path += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
   }
   return path;
@@ -1583,21 +1694,45 @@ function VisitorAnalyticsChart() {
   const [range, setRange] = useState('7d');
   const [hoverIndex, setHoverIndex] = useState(null);
   const [liveTick, setLiveTick] = useState(0);
+  const [remoteState, setRemoteState] = useState({ rows: [], source: 'local', loading: hasSupabaseConfig });
   const svgRef = useRef(null);
 
   useEffect(() => {
-    const onLiveUpdate = () => setLiveTick((t) => t + 1);
+    let active = true;
+    const fetchTraffic = async () => {
+      if (!hasSupabaseConfig) {
+        if (active) setRemoteState({ rows: [], source: 'local', loading: false });
+        return;
+      }
+      const yearStart = `${new Date().getFullYear()}-01-01`;
+      const result = await loadVisitorTraffic(yearStart);
+      if (!active) return;
+      if (result.source === 'supabase') {
+        setRemoteState({ rows: result.rows, source: 'supabase', loading: false });
+      } else {
+        setRemoteState({ rows: [], source: 'local', loading: false, error: result.error });
+      }
+    };
+    void fetchTraffic();
+    const onLiveUpdate = () => {
+      setLiveTick((t) => t + 1);
+      void fetchTraffic();
+    };
     window.addEventListener('pa_realtime_visit_updated', onLiveUpdate);
     window.addEventListener('storage', onLiveUpdate);
-    const interval = setInterval(onLiveUpdate, 3000);
+    const interval = setInterval(fetchTraffic, 30000);
     return () => {
+      active = false;
       window.removeEventListener('pa_realtime_visit_updated', onLiveUpdate);
       window.removeEventListener('storage', onLiveUpdate);
       clearInterval(interval);
     };
   }, []);
 
-  const data = useMemo(() => getVisitorTelemetry(range), [range, liveTick]);
+  const data = useMemo(
+    () => getVisitorTelemetry(range, remoteState.rows, remoteState.source),
+    [range, liveTick, remoteState.rows, remoteState.source],
+  );
   const points = data.points;
 
   const width = 800;
@@ -1608,6 +1743,7 @@ function VisitorAnalyticsChart() {
   const padB = 40;
   const drawW = width - padL - padR;
   const drawH = height - padT - padB;
+  const baseLineY = padT + drawH;
 
   const maxVal = Math.max(...points.map((p) => p.visits), 0);
   const yCeil = maxVal > 0 ? Math.ceil((maxVal * 1.25) / 5) * 5 : 10;
@@ -1622,7 +1758,7 @@ function VisitorAnalyticsChart() {
     });
   }, [points, drawW, drawH, yCeil, padL, padT]);
 
-  const linePath = useMemo(() => getSmoothPath(coords), [coords]);
+  const linePath = useMemo(() => getSmoothPath(coords, padT, baseLineY), [coords, padT, baseLineY]);
   const areaPath = useMemo(() => {
     if (!coords.length) return '';
     const first = coords[0];
@@ -1632,8 +1768,8 @@ function VisitorAnalyticsChart() {
 
   const uniquePath = useMemo(() => {
     const uniqCoords = coords.map((c) => ({ x: c.x, y: c.yUniq }));
-    return getSmoothPath(uniqCoords);
-  }, [coords]);
+    return getSmoothPath(uniqCoords, padT, baseLineY);
+  }, [coords, padT, baseLineY]);
 
   const yTicks = [yCeil, Math.round(yCeil * 0.75), Math.round(yCeil * 0.5), Math.round(yCeil * 0.25), 0];
 
@@ -1664,10 +1800,10 @@ function VisitorAnalyticsChart() {
         <div className="visitor-head-info">
           <div className="visitor-head-title-row">
             <span className="eyebrow"><Activity size={13} /> Trafik & Pengunjung</span>
-            <span className="visitor-live-pill"><span className="visitor-live-dot" /> Real-time Aktif</span>
+            <span className="visitor-live-pill"><span className="visitor-live-dot" /> {remoteState.source === 'supabase' ? 'Tersimpan di Supabase' : 'Mode Lokal (Jalankan Migrasi SQL)'}</span>
           </div>
           <h2>Jumlah Kunjungan</h2>
-          <p className="visitor-head-desc">Data real-time pembaca dan kunjungan situs Pustaka Alternatif Indonesia.</p>
+          <p className="visitor-head-desc">{remoteState.source === 'supabase' ? 'Data kunjungan seluruh pengunjung tersimpan permanen di Supabase sehingga riwayat hari sebelumnya tidak hilang.' : 'Sementara membaca cache browser ini. Jalankan migrasi SQL terbaru di Supabase agar trafik seluruh pengunjung tersimpan permanen.'}</p>
         </div>
         <div className="visitor-tab-group" role="tablist">
           <button
@@ -2027,7 +2163,7 @@ function AdminIdeas({ settings, onSave, notify, onUploadImage }) {
   const publishedCount = items.filter((item) => item.status === 'Terbit').length;
   const save = async (event) => {
     if (event) event.preventDefault();
-    const incomplete = items.find((item) => item.status === 'Terbit' && (!item.title?.trim() || !item.author?.trim() || !item.body?.trim()));
+    const incomplete = items.find((item) => item.status === 'Terbit' && (!item.title?.trim() || !item.author?.trim() || !stripHtml(item.body)));
     if (incomplete) { notify('Tulisan berstatus Terbit perlu memiliki judul, nama penulis, dan isi.', 'error'); return; }
     setSaving(true);
     try {
@@ -2082,7 +2218,7 @@ function AdminIdeas({ settings, onSave, notify, onUploadImage }) {
         >
           <Check size={15} /> {saving ? 'Menyimpan…' : 'Simpan tulisan & gambar ini'}
         </button>
-      </div><div className="idea-admin-fields"><label className="form-field"><span>Judul tulisan <b>*</b></span><input required={item.status === 'Terbit'} maxLength="180" value={item.title || ''} onChange={(event) => updateItem(item.id, 'title', event.target.value)} placeholder="Judul tulisan" /></label><div className="idea-admin-meta-fields"><label className="form-field"><span>Penulis <b>*</b></span><input required={item.status === 'Terbit'} maxLength="100" value={item.author || ''} onChange={(event) => updateItem(item.id, 'author', event.target.value)} /></label><label className="form-field"><span>Tanggal terbit</span><input type="date" value={item.date || ''} onChange={(event) => updateItem(item.id, 'date', event.target.value)} /></label><label className="form-field"><span>Status</span><select value={item.status || 'Draf'} onChange={(event) => updateItem(item.id, 'status', event.target.value)}><option>Draf</option><option>Terbit</option></select></label></div><label className="form-field"><span>Teaser / kutipan pembuka</span><textarea rows="3" maxLength="320" value={item.excerpt || ''} onChange={(event) => updateItem(item.id, 'excerpt', event.target.value)} placeholder="Ringkasan singkat yang tampil pada kartu Ruang Ide" /></label></div></div><label className="form-field idea-admin-body"><span>Isi tulisan lengkap <b>*</b></span><textarea required={item.status === 'Terbit'} rows="10" maxLength="30000" value={item.body || ''} onChange={(event) => updateItem(item.id, 'body', event.target.value)} placeholder="Pisahkan paragraf dengan satu baris kosong." /><small>Pisahkan paragraf dengan baris kosong; seluruh isi tampil saat pembaca membuka tulisan.</small></label></article>)}
+      </div><div className="idea-admin-fields"><label className="form-field"><span>Judul tulisan <b>*</b></span><input required={item.status === 'Terbit'} maxLength="180" value={item.title || ''} onChange={(event) => updateItem(item.id, 'title', event.target.value)} placeholder="Judul tulisan" /></label><div className="idea-admin-meta-fields"><label className="form-field"><span>Penulis <b>*</b></span><input required={item.status === 'Terbit'} maxLength="100" value={item.author || ''} onChange={(event) => updateItem(item.id, 'author', event.target.value)} /></label><label className="form-field"><span>Tanggal terbit</span><input type="date" value={item.date || ''} onChange={(event) => updateItem(item.id, 'date', event.target.value)} /></label><label className="form-field"><span>Status</span><select value={item.status || 'Draf'} onChange={(event) => updateItem(item.id, 'status', event.target.value)}><option>Draf</option><option>Terbit</option></select></label></div><div className="form-field"><span>Teaser / kutipan pembuka</span><RichTextEditor value={item.excerpt || ''} onChange={(val) => updateItem(item.id, 'excerpt', val)} placeholder="Ringkasan singkat yang tampil pada kartu Ruang Ide" minHeight={86} compact maxLength={320} ariaLabel="Teaser / kutipan pembuka" /></div></div></div><div className="form-field idea-admin-body"><span>Isi tulisan lengkap <b>*</b></span><RichTextEditor value={item.body || ''} onChange={(val) => updateItem(item.id, 'body', val)} placeholder="Tulis isi artikel di sini. Gunakan tombol B/I/U untuk menebalkan atau memiringkan sebagian tulisan." minHeight={210} maxLength={30000} ariaLabel="Isi tulisan lengkap" /><small>Gunakan toolbar di atas (Tebal, Miring, Garis bawah, Daftar, Kutipan) seperti Microsoft Word. Tekan Enter untuk paragraf baru.</small></div></article>)}
         {!filteredItems.length && <div className="idea-admin-empty">{items.length ? 'Tidak ada tulisan yang cocok dengan pencarian atau status ini.' : 'Belum ada tulisan. Pilih “Tulisan baru” untuk mulai.'}</div>}
       </div><div className="settings-save-row idea-admin-save"><p>Perubahan tulisan disimpan bersama pengaturan situs dan langsung mengatur apa yang tampil di halaman Ruang Ide.</p><button className="button button-dark" type="submit" disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan tulisan'} <Check size={16} /></button></div>
     </form>
@@ -2419,8 +2555,8 @@ function AdminOrders({ orders, onStatusChange }) {
       </div>
       <section className="admin-panel orders-panel"><div className="orders-head"><span>Rincian pesanan</span><span>Pelanggan & pengiriman</span><span>Status</span><span>Waktu</span></div>
         {filteredOrders.length ? filteredOrders.map((order) => <div className="order-row" key={order.id}>
-          <div><strong>{order.bookTitle} × {order.quantity || 1}</strong><small>{order.id}</small><small>{order.price} / buku</small><small className="order-total">Total buku: {order.totalPrice}</small></div>
-          <div><strong>{order.name}</strong><small>{order.phone}</small><small>{order.address}</small>{order.location && <small className="order-location"><MapPinned size={12} /> {order.location}</small>}{order.note && <small>Catatan: {order.note}</small>}</div>
+          <div><strong>{order.bookTitle} × {order.quantity || 1}</strong><small><span className="order-code-badge">{order.id}</span></small><small>{order.price} / buku</small><small className="order-total">Total buku: {order.totalPrice}</small></div>
+          <div><strong>{order.name}</strong><small>{order.phone}</small><small>{order.address}</small>{order.location && order.location !== order.address && <small className="order-location"><MapPinned size={12} /> {order.location}</small>}{order.note && <small>Catatan: {order.note}</small>}</div>
           <label className="order-status-select"><span className="sr-only">Status {order.id}</span><select value={order.status || 'Baru'} onChange={(event) => onStatusChange(order.id, event.target.value)}>{statuses.map((status) => <option key={status}>{status}</option>)}</select></label>
           <time>{order.createdAt ? new Date(order.createdAt).toLocaleDateString('id-ID') : 'Belum tersedia'}</time>
         </div>) : <div className="empty-state small"><Check size={24} /><h3>{orders.length ? 'Pesanan tidak ditemukan' : 'Belum ada pesanan'}</h3><p>{orders.length ? 'Ubah kata kunci atau filter status.' : 'Pesanan yang dikirim melalui checkout akan muncul di sini.'}</p></div>}
@@ -2559,7 +2695,7 @@ function BookModal({ onClose, onSave, onUploadCover, notify, initialBook, author
       setUploading(false);
     }
   };
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="book-modal"><div className="modal-heading"><div><span className="eyebrow">Katalog / {editing ? 'Edit metadata' : 'Buku baru'}</span><h2>{editing ? 'Edit' : 'Tambah'} <em>buku.</em></h2><p>Harga wajib ditetapkan agar total checkout dapat dihitung dengan tepat.</p></div><button className="close-button" onClick={onClose}><X size={19} /></button></div><form onSubmit={submit}><div className="form-grid"><label className="form-field wide"><span>Judul buku <b>*</b></span><input required maxLength="180" value={form.title} onChange={(event) => update('title', event.target.value)} placeholder="Contoh: Membaca ulang sejarah…" /></label><label className="form-field"><span>Penulis <b>*</b></span><select required value={form.authorId || ''} onChange={(event) => selectAuthor(event.target.value)}><option value="" disabled>Pilih penulis</option>{authors.map((author) => <option key={author.id} value={author.id}>{author.name}</option>)}</select></label><label className="form-field"><span>ISBN</span><input value={form.isbn || ''} onChange={(event) => update('isbn', event.target.value)} placeholder="978-623-…" /></label><label className="form-field"><span>Kategori <b>*</b></span><select required value={form.category} onChange={(event) => update('category', event.target.value)}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label><label className="form-field"><span>Harga buku (Rupiah) <b>*</b></span><input required type="number" inputMode="numeric" min="1" step="1" value={form.priceIdr} onChange={(event) => update('priceIdr', event.target.value)} placeholder="100000" /></label><label className="form-field"><span>Stok (opsional)</span><input type="number" min="0" step="1" value={form.stock ?? ''} onChange={(event) => update('stock', event.target.value)} placeholder="Kosongkan jika tidak dicatat" /></label><label className="form-field"><span>Tahun / tanggal terbit</span><input value={form.year} onChange={(event) => update('year', event.target.value)} placeholder="2026" /></label><label className="form-field"><span>Status</span><select value={form.status} onChange={(event) => update('status', event.target.value)}><option>Draf</option><option>Akan terbit</option><option>Telah terbit</option></select></label><label className="setting-toggle modal-setting-toggle"><span><strong>Pilihan editor beranda</strong><small>Tampilkan buku pada hero dan bagian Pilihan editor di halaman utama.</small></span><input type="checkbox" checked={Boolean(form.featured)} onChange={(event) => update('featured', event.target.checked)} /></label><label className="form-field wide"><span>Sinopsis singkat</span><textarea rows="4" maxLength="4000" value={form.description} onChange={(event) => update('description', event.target.value)} placeholder="Tuliskan ringkasan buku…" /></label><label className="form-field wide"><span>Sampul buku</span><div className="upload-field"><UploadCloud size={22} /><span><strong>{uploading ? 'Mengunggah…' : editing && form.image ? 'Ganti sampul HD' : 'Pilih sampul HD'}</strong><small>PNG atau JPG · Maks. 10 MB · Disimpan permanen di Supabase Storage</small></span><input type="file" accept="image/png,image/jpeg" disabled={uploading} onChange={(event) => { void handleCover(event.target.files?.[0]); event.target.value = ''; }} /></div></label></div><div className="modal-actions"><button type="button" className="button button-ghost" onClick={onClose}>Batal</button><button type="submit" className="button button-dark" disabled={saving || uploading}><Check size={16} /> {saving ? 'Menyimpan…' : editing ? 'Simpan perubahan' : 'Simpan buku'}</button></div></form></section></div>;
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="book-modal"><div className="modal-heading"><div><span className="eyebrow">Katalog / {editing ? 'Edit metadata' : 'Buku baru'}</span><h2>{editing ? 'Edit' : 'Tambah'} <em>buku.</em></h2><p>Harga wajib ditetapkan agar total checkout dapat dihitung dengan tepat.</p></div><button className="close-button" onClick={onClose}><X size={19} /></button></div><form onSubmit={submit}><div className="form-grid"><label className="form-field wide"><span>Judul buku <b>*</b></span><input required maxLength="180" value={form.title} onChange={(event) => update('title', event.target.value)} placeholder="Contoh: Membaca ulang sejarah…" /></label><label className="form-field"><span>Penulis <b>*</b></span><select required value={form.authorId || ''} onChange={(event) => selectAuthor(event.target.value)}><option value="" disabled>Pilih penulis</option>{authors.map((author) => <option key={author.id} value={author.id}>{author.name}</option>)}</select></label><label className="form-field"><span>ISBN</span><input value={form.isbn || ''} onChange={(event) => update('isbn', event.target.value)} placeholder="978-623-…" /></label><label className="form-field"><span>Kategori <b>*</b></span><select required value={form.category} onChange={(event) => update('category', event.target.value)}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label><label className="form-field"><span>Harga buku (Rupiah) <b>*</b></span><input required type="number" inputMode="numeric" min="1" step="1" value={form.priceIdr} onChange={(event) => update('priceIdr', event.target.value)} placeholder="100000" /></label><label className="form-field"><span>Stok (opsional)</span><input type="number" min="0" step="1" value={form.stock ?? ''} onChange={(event) => update('stock', event.target.value)} placeholder="Kosongkan jika tidak dicatat" /></label><label className="form-field"><span>Tahun / tanggal terbit</span><input value={form.year} onChange={(event) => update('year', event.target.value)} placeholder="2026" /></label><label className="form-field"><span>Status</span><select value={form.status} onChange={(event) => update('status', event.target.value)}><option>Draf</option><option>Akan terbit</option><option>Telah terbit</option></select></label><label className="setting-toggle modal-setting-toggle"><span><strong>Pilihan editor beranda</strong><small>Tampilkan buku pada hero dan bagian Pilihan editor di halaman utama.</small></span><input type="checkbox" checked={Boolean(form.featured)} onChange={(event) => update('featured', event.target.checked)} /></label><div className="form-field wide"><span>Sinopsis singkat</span><RichTextEditor value={form.description} onChange={(val) => update('description', val)} placeholder="Tuliskan ringkasan buku… Gunakan tombol B/I/U untuk menebalkan atau memiringkan kata." minHeight={130} maxLength={4000} ariaLabel="Sinopsis singkat" /></div><label className="form-field wide"><span>Sampul buku</span><div className="upload-field"><UploadCloud size={22} /><span><strong>{uploading ? 'Mengunggah…' : editing && form.image ? 'Ganti sampul HD' : 'Pilih sampul HD'}</strong><small>PNG atau JPG · Maks. 10 MB · Disimpan permanen di Supabase Storage</small></span><input type="file" accept="image/png,image/jpeg" disabled={uploading} onChange={(event) => { void handleCover(event.target.files?.[0]); event.target.value = ''; }} /></div></label></div><div className="modal-actions"><button type="button" className="button button-ghost" onClick={onClose}>Batal</button><button type="submit" className="button button-dark" disabled={saving || uploading}><Check size={16} /> {saving ? 'Menyimpan…' : editing ? 'Simpan perubahan' : 'Simpan buku'}</button></div></form></section></div>;
 }
 
 function Toast({ toast, onClose }) { return <div className={`toast toast-${toast.type}`}><span className="toast-icon">{toast.type === 'success' ? <Check size={15} /> : <Sparkles size={15} />}</span><span>{toast.message}</span><button onClick={onClose}><X size={15} /></button></div>; }
