@@ -48,6 +48,7 @@ import {
   deleteAuthor as deleteAuthorRecord,
   deleteBook as deleteBookRecord,
   deleteCategory as deleteCategoryRecord,
+  exportDatabaseBackup,
   getOrders,
   hasSupabaseConfig,
   insertCategory,
@@ -2229,8 +2230,31 @@ function AdminSettings({ settings, onSave, notify, navigate, onUploadLogo }) {
   const [form, setForm] = useState(settings);
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [downloadingBackup, setDownloadingBackup] = useState(false);
   useEffect(() => setForm(settings), [settings]);
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const handleDownloadBackup = async () => {
+    setDownloadingBackup(true);
+    try {
+      const backup = await exportDatabaseBackup();
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `backup-supabase-pustaka-alternatif-${dateStamp}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const c = backup.counts || {};
+      notify(`Backup berhasil diunduh (${c.books ?? 0} buku, ${c.orders ?? 0} pesanan, ${c.site_daily_traffic ?? 0} hari trafik).`);
+    } catch (error) {
+      notify(error.message || 'Gagal mengunduh backup database Supabase.', 'error');
+    } finally {
+      setDownloadingBackup(false);
+    }
+  };
   const submit = async (event) => {
     event.preventDefault();
     const digits = form.whatsappNumber.replace(/\D/g, '');
@@ -2315,6 +2339,15 @@ function AdminSettings({ settings, onSave, notify, navigate, onUploadLogo }) {
         <section className="admin-panel settings-panel editorial-admin-panel">
           <div className="panel-heading"><div><span className="eyebrow">Naskah & kerja sama</span><h2>Narasi pengantar</h2><p>Pengantar ini tampil di bagian pembuka halaman publik.</p></div><FileText size={19} className="settings-icon" /></div>
           <div className="settings-form"><label className="form-field wide"><span>Narasi pengantar halaman</span><textarea rows="5" maxLength="1600" value={form.submissionIntro || ''} onChange={(event) => update('submissionIntro', event.target.value)} /></label><label className="setting-toggle wide"><span><strong>Penerimaan naskah sedang dibuka</strong><small>Jika dimatikan, halaman publik mengarahkan calon penulis untuk menanyakan jadwal pengajuan melalui email.</small></span><input type="checkbox" checked={Boolean(form.submissionsOpen)} onChange={(event) => update('submissionsOpen', event.target.checked)} /></label></div>
+        </section>
+        <section className="admin-panel settings-panel editorial-admin-panel">
+          <div className="panel-heading"><div><span className="eyebrow">Keamanan data</span><h2>Cadangan database Supabase</h2><p>Unduh salinan lengkap data katalog buku, penulis, kategori, pengaturan situs & Ruang Ide, pesanan, serta trafik pengunjung dalam format JSON.</p></div><Download size={19} className="settings-icon" /></div>
+          <div className="ruang-ide-settings-shortcut">
+            <span>Aman dijalankan kapan saja · hanya membaca data (read-only), tidak mengubah isi Supabase.</span>
+            <button type="button" className="button button-ghost" disabled={downloadingBackup} onClick={handleDownloadBackup}>
+              <Download size={15} /> {downloadingBackup ? 'Mengunduh backup…' : 'Download database (.json)'}
+            </button>
+          </div>
         </section>
         <div className="settings-save-row"><p>Data website selalu dibaca dengan izin publik terbatas; perubahan memerlukan sesi admin aktif.</p><button className="button button-dark" type="submit" disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan pengaturan'} <Check size={16} /></button></div>
       </form>

@@ -597,6 +597,69 @@ export async function uploadBookCover(file, bookTitle) {
   return supabaseClient.storage.from('book-covers').getPublicUrl(path).data.publicUrl;
 }
 
+export async function exportDatabaseBackup() {
+  const exportedAt = new Date().toISOString();
+  if (!supabaseClient) {
+    return {
+      exportedAt,
+      source: 'local-preview',
+      version: 1,
+      tables: {
+        books: [],
+        authors: [],
+        categories: [],
+        site_settings: [],
+        orders: localOrders(),
+        site_daily_traffic: [],
+      },
+      warnings: ['Mode preview lokal (Supabase belum dikonfigurasi).'],
+    };
+  }
+
+  const [booksRes, authorsRes, categoriesRes, settingsRes, ordersRes, trafficRes] = await Promise.all([
+    supabaseClient.from('books').select('*').order('id'),
+    supabaseClient.from('authors').select('*').order('name'),
+    supabaseClient.from('categories').select('*').order('name'),
+    supabaseClient.from('site_settings').select('*'),
+    supabaseClient.from('orders').select('*').order('created_at', { ascending: false }),
+    supabaseClient.from('site_daily_traffic').select('*').order('visit_date', { ascending: true }),
+  ]);
+
+  assertNoError(booksRes.error);
+  assertNoError(authorsRes.error);
+  assertNoError(categoriesRes.error);
+  assertNoError(settingsRes.error);
+  assertNoError(ordersRes.error);
+
+  const warnings = [];
+  if (trafficRes.error) {
+    warnings.push(`site_daily_traffic belum dapat dibaca (${trafficRes.error.message}).`);
+  }
+
+  return {
+    exportedAt,
+    source: 'supabase',
+    version: 1,
+    tables: {
+      books: booksRes.data || [],
+      authors: authorsRes.data || [],
+      categories: categoriesRes.data || [],
+      site_settings: settingsRes.data || [],
+      orders: ordersRes.data || [],
+      site_daily_traffic: trafficRes.error ? [] : (trafficRes.data || []),
+    },
+    counts: {
+      books: (booksRes.data || []).length,
+      authors: (authorsRes.data || []).length,
+      categories: (categoriesRes.data || []).length,
+      site_settings: (settingsRes.data || []).length,
+      orders: (ordersRes.data || []).length,
+      site_daily_traffic: trafficRes.error ? 0 : (trafficRes.data || []).length,
+    },
+    warnings,
+  };
+}
+
 export const backendConfig = {
   provider: hasSupabaseConfig ? 'supabase-auth-postgres-storage' : 'unconfigured-preview',
   ordersTable: 'orders',
