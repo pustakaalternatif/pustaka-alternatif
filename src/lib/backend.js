@@ -616,13 +616,14 @@ export async function exportDatabaseBackup() {
     };
   }
 
-  const [booksRes, authorsRes, categoriesRes, settingsRes, ordersRes, trafficRes] = await Promise.all([
+  const [booksRes, authorsRes, categoriesRes, settingsRes, ordersRes, trafficRes, activitiesRes] = await Promise.all([
     supabaseClient.from('books').select('*').order('id'),
     supabaseClient.from('authors').select('*').order('name'),
     supabaseClient.from('categories').select('*').order('name'),
     supabaseClient.from('site_settings').select('*'),
     supabaseClient.from('orders').select('*').order('created_at', { ascending: false }),
     supabaseClient.from('site_daily_traffic').select('*').order('visit_date', { ascending: true }),
+    supabaseClient.from('activities').select('*').order('created_at'),
   ]);
 
   assertNoError(booksRes.error);
@@ -647,6 +648,7 @@ export async function exportDatabaseBackup() {
       site_settings: settingsRes.data || [],
       orders: ordersRes.data || [],
       site_daily_traffic: trafficRes.error ? [] : (trafficRes.data || []),
+      activities: activitiesRes.error ? [] : (activitiesRes.data || []),
     },
     counts: {
       books: (booksRes.data || []).length,
@@ -665,3 +667,53 @@ export const backendConfig = {
   ordersTable: 'orders',
   catalogTables: ['books', 'authors', 'categories'],
 };
+
+// Kegiatan (sesi/kelas bersama penulis). Pengunjung hanya membaca sesi berstatus Terbit;
+// row-level security membatasi draf dan semua perubahan untuk admin/editor.
+const mapActivity = (row) => ({
+  id: row.id,
+  title: row.title || '',
+  speaker: row.speaker || '',
+  description: row.description || '',
+  eventDate: row.event_date || '',
+  timeNote: row.time_note || '',
+  location: row.location || '',
+  registrationUrl: row.registration_url || '',
+  status: row.status || 'Draf',
+});
+
+export async function loadActivities() {
+  if (!supabaseClient) return [];
+  const { data, error } = await supabaseClient
+    .from('activities')
+    .select('*')
+    .order('event_date', { ascending: false, nullsFirst: true })
+    .order('created_at', { ascending: false });
+  assertNoError(error);
+  return (data || []).map(mapActivity);
+}
+
+export async function upsertActivity(activity) {
+  if (!supabaseClient) throw new Error('Supabase belum dikonfigurasi.');
+  const row = {
+    title: activity.title,
+    speaker: activity.speaker || '',
+    description: activity.description || '',
+    event_date: activity.eventDate || null,
+    time_note: activity.timeNote || '',
+    location: activity.location || '',
+    registration_url: activity.registrationUrl || '',
+    status: activity.status === 'Terbit' ? 'Terbit' : 'Draf',
+    updated_at: new Date().toISOString(),
+  };
+  if (activity.id) row.id = activity.id;
+  const { data, error } = await supabaseClient.from('activities').upsert(row).select('*').single();
+  assertNoError(error);
+  return mapActivity(data);
+}
+
+export async function deleteActivity(activityId) {
+  if (!supabaseClient) throw new Error('Supabase belum dikonfigurasi.');
+  const { error } = await supabaseClient.from('activities').delete().eq('id', activityId);
+  assertNoError(error);
+}

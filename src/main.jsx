@@ -74,6 +74,7 @@ import {
   verifyRecoveryOtpAndSetPassword,
 } from './lib/backend.js';
 import { RichTextEditor } from './components/RichTextEditor.jsx';
+import { ActivitiesPage, AdminActivities } from './components/Kegiatan.jsx';
 import { hasHtmlTags, sanitizeInlineHtml, sanitizeRichHtml, stripHtml } from './lib/richText.js';
 
 const image = (name) => `/assets/${name}`;
@@ -298,6 +299,7 @@ const navItems = [
   { label: 'Katalog', path: '/katalog' },
   { label: 'Tentang kami', path: '/tentang' },
   { label: 'Ruang Ide', path: '/ruang-ide' },
+  { label: 'Kegiatan', path: '/kegiatan' },
   { label: 'Naskah & kerja sama', path: '/naskah-kerjasama' },
 ];
 
@@ -736,11 +738,12 @@ function App() {
           {route === '/katalog' && <CatalogPage books={visibleBooks} categories={categories} navigate={navigate} />}
           {route === '/tentang' && <AboutPage settings={siteSettings} navigate={navigate} />}
           {route === '/ruang-ide' && <IdeasPage settings={siteSettings} navigate={navigate} />}
+          {route === '/kegiatan' && <ActivitiesPage navigate={navigate} />}
           {ideaMatch && <IdeaDetailPage item={selectedIdea} navigate={navigate} />}
           {route === '/naskah-kerjasama' && <SubmissionsPage settings={siteSettings} />}
           {route.startsWith('/checkout/') && <CheckoutPage book={selectedBook} settings={siteSettings} navigate={navigate} onCreated={addOrder} notify={notify} />}
           {bookMatch && <BookDetail book={selectedBook} books={visibleBooks} settings={siteSettings} navigate={navigate} />}
-          {!bookMatch && !ideaMatch && !route.startsWith('/checkout/') && !['/', '/katalog', '/tentang', '/ruang-ide', '/naskah-kerjasama'].includes(route) && <NotFound navigate={navigate} />}
+          {!bookMatch && !ideaMatch && !route.startsWith('/checkout/') && !['/', '/katalog', '/tentang', '/ruang-ide', '/kegiatan', '/naskah-kerjasama'].includes(route) && <NotFound navigate={navigate} />}
         </PublicShell>
       )}
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
@@ -855,7 +858,7 @@ function PublicFooter({ navigate, settings, showContact = true }) {
           </div>
           <p>{settings.tagline}</p>
         </div>
-        <div className="footer-column"><span className="footer-label">Jelajah</span><button onClick={() => navigate('/katalog')}>Katalog buku</button><button onClick={() => navigate('/tentang')}>Tentang kami</button><button onClick={() => navigate('/ruang-ide')}>Ruang ide</button><button onClick={() => navigate('/naskah-kerjasama')}>Naskah & kerja sama</button></div>
+        <div className="footer-column"><span className="footer-label">Jelajah</span><button onClick={() => navigate('/katalog')}>Katalog buku</button><button onClick={() => navigate('/tentang')}>Tentang kami</button><button onClick={() => navigate('/ruang-ide')}>Ruang ide</button><button onClick={() => navigate('/kegiatan')}>Kegiatan</button><button onClick={() => navigate('/naskah-kerjasama')}>Naskah & kerja sama</button></div>
         {showContact && <div className="footer-column"><span className="footer-label">Hubungi</span><a href={whatsappHrefFor(settings)} target="_blank" rel="noreferrer">WhatsApp</a><a href="mailto:pustakaalternatif@gmail.com">pustakaalternatif@gmail.com</a><a href="tel:+6287865997529">+62 878-6599-7529</a></div>}
         <div className="footer-note"><span className="eyebrow">Ruang untuk gagasan</span><p>“Perbedaan pendapat menyehatkan kehidupan intelektual ketika disertai ketelitian dan kesediaan untuk mendengarkan.”</p></div>
       </div>
@@ -1338,6 +1341,7 @@ function AdminShell({
   const isAuthors = route === '/admin/penulis';
   const isOrders = route === '/admin/pesanan';
   const isIdeas = route === '/admin/ruang-ide';
+  const isActivities = route === '/admin/kegiatan';
   const isSettings = route === '/admin/pengaturan';
   const isProfile = route === '/admin/profil';
   const stats = {
@@ -1353,7 +1357,7 @@ function AdminShell({
     navigate(path);
     setMobileOpen(false);
   };
-  const pageTitle = isBooks ? 'Kelola buku' : isAuthors ? 'Penulis' : isOrders ? 'Pesanan' : isIdeas ? 'Ruang Ide' : isSettings ? 'Pengaturan' : isProfile ? 'Profil' : 'Ringkasan';
+  const pageTitle = isBooks ? 'Kelola buku' : isAuthors ? 'Penulis' : isOrders ? 'Pesanan' : isIdeas ? 'Ruang Ide' : isActivities ? 'Kegiatan' : isSettings ? 'Pengaturan' : isProfile ? 'Profil' : 'Ringkasan';
   return (
     <div className={`admin-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
       {mobileOpen && (
@@ -1380,11 +1384,12 @@ function AdminShell({
         </div>
         <div className="admin-label">Workspace</div>
         <nav className="admin-nav">
-          <button className={!isBooks && !isAuthors && !isOrders && !isIdeas && !isSettings && !isProfile ? 'active' : ''} onClick={() => handleNav('/admin')}><LayoutDashboard size={18} /><span>Ringkasan</span></button>
+          <button className={!isBooks && !isAuthors && !isOrders && !isIdeas && !isActivities && !isSettings && !isProfile ? 'active' : ''} onClick={() => handleNav('/admin')}><LayoutDashboard size={18} /><span>Ringkasan</span></button>
           <button className={isBooks ? 'active' : ''} onClick={() => handleNav('/admin/buku')}><Library size={18} /><span>Kelola buku</span><b>{books.length}</b></button>
           <button className={isOrders ? 'active' : ''} onClick={() => handleNav('/admin/pesanan')}><Check size={18} /><span>Pesanan</span><b>{orders.length}</b></button>
           <button className={isAuthors ? 'active' : ''} onClick={() => handleNav('/admin/penulis')}><Users size={18} /><span>Penulis</span><b>{authors.length}</b></button>
           <button className={isIdeas ? 'active' : ''} onClick={() => handleNav('/admin/ruang-ide')}><PenLine size={18} /><span>Ruang Ide</span><b>{(siteSettings.editorialIdeas || []).length}</b></button>
+          <button className={isActivities ? 'active' : ''} onClick={() => handleNav('/admin/kegiatan')}><CalendarDays size={18} /><span>Kegiatan</span></button>
         </nav>
         <div className="admin-label">Pengaturan</div>
         <nav className="admin-nav">
@@ -1432,6 +1437,7 @@ function AdminShell({
             : isAuthors ? <AdminAuthors authors={authors} books={books} openModal={() => setAuthorModal('add')} openEdit={(author) => setAuthorModal({ type: 'edit', author })} deleteAuthor={deleteAuthor} />
               : isOrders ? <AdminOrders orders={orders} onStatusChange={onOrderStatus} />
                 : isIdeas ? <AdminIdeas settings={siteSettings} onSave={onSaveSettings} notify={notify} onUploadImage={onUploadCover} />
+                  : isActivities ? <AdminActivities authors={authors} notify={notify} />
                   : isSettings ? <AdminSettings settings={siteSettings} onSave={onSaveSettings} notify={notify} navigate={navigate} onUploadLogo={onUploadCover} />
                   : isProfile ? <AdminProfile profile={profile} user={user} onSave={saveProfile} onSignOut={onSignOut} notify={notify} logoUrl={siteSettings.logoUrl} />
                     : <AdminOverview books={books} orders={orders} stats={stats} openModal={() => setModal('add')} navigate={navigate} />}
