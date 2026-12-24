@@ -36,6 +36,8 @@ export const defaultSiteSettings = {
   logoUrl: '',
   contactEmail: 'pustakaalternatif@gmail.com',
   contactAddress: '',
+  shopeeUrl: '',
+  tokopediaUrl: '',
 };
 
 const assertNoError = (error) => {
@@ -76,6 +78,10 @@ const mapBook = (row) => {
     description: row.description || '',
     featured: Boolean(row.featured),
     stock: row.stock === null || row.stock === undefined ? null : Number(row.stock),
+    shopeeUrl: row.shopee_url || '',
+    tokopediaUrl: row.tokopedia_url || '',
+    // Kolom tautan toko baru ada setelah SQL marketplace dijalankan.
+    hasStoreColumns: 'shopee_url' in row,
   };
 };
 
@@ -101,6 +107,12 @@ const toBookRow = (book) => {
     featured: Boolean(book.featured),
     stock: book.stock === '' || book.stock === undefined ? null : (book.stock === null ? null : Number(book.stock)),
   };
+  const shopeeUrl = String(book.shopeeUrl || '').trim();
+  const tokopediaUrl = String(book.tokopediaUrl || '').trim();
+  if (book.hasStoreColumns || shopeeUrl || tokopediaUrl) {
+    row.shopee_url = shopeeUrl || null;
+    row.tokopedia_url = tokopediaUrl || null;
+  }
   const id = Number(book.id);
   if (Number.isSafeInteger(id) && id > 0) row.id = id;
   return row;
@@ -154,6 +166,8 @@ const mapSettings = (row) => {
     logoUrl: row.editorial_content?.logoUrl || defaultSiteSettings.logoUrl,
     contactEmail: row.editorial_content?.contactEmail || defaultSiteSettings.contactEmail,
     contactAddress: row.editorial_content?.contactAddress || defaultSiteSettings.contactAddress,
+    shopeeUrl: row.editorial_content?.shopeeUrl || '',
+    tokopediaUrl: row.editorial_content?.tokopediaUrl || '',
   };
 };
 
@@ -179,6 +193,8 @@ const toSettingsRow = (settings) => {
       logoUrl: String(settings.logoUrl || '').trim(),
       contactEmail: String(settings.contactEmail || defaultSiteSettings.contactEmail).trim(),
       contactAddress: String(settings.contactAddress || '').trim(),
+      shopeeUrl: String(settings.shopeeUrl || '').trim(),
+      tokopediaUrl: String(settings.tokopediaUrl || '').trim(),
     },
   };
 };
