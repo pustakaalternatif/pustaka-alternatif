@@ -16,6 +16,39 @@ const toCount = (value) => {
   return Number.isFinite(number) && number > 0 ? Math.round(number) : null;
 };
 
+// Batas foto pilihan yang tampil di halaman rekap; foto lengkap ada di folder Google Drive.
+export const MAX_RECAP_PHOTOS = 20;
+
+// Jadwal sebuah kegiatan: daftar sesi { date, timeNote }. Kegiatan lama yang hanya punya
+// satu tanggal/waktu dibaca sebagai Sesi 1.
+export function normalizeSessions(raw, fallback) {
+  const list = (Array.isArray(raw) ? raw : [])
+    .map((session) => ({
+      date: /^\d{4}-\d{2}-\d{2}$/.test(String(session?.date || '')) ? String(session.date) : '',
+      timeNote: String(session?.timeNote || '').trim().slice(0, 80),
+    }))
+    .filter((session) => session.date || session.timeNote);
+  if (list.length) return list;
+  const date = String(fallback?.eventDate || '');
+  const timeNote = String(fallback?.timeNote || '').trim();
+  return date || timeNote ? [{ date, timeNote }] : [];
+}
+
+const sessionDates = (item) => {
+  const dates = normalizeSessions(item?.sessions, item).map((session) => session.date).filter(Boolean).sort();
+  return dates;
+};
+export const firstSessionDate = (item) => sessionDates(item)[0] || '';
+export const lastSessionDate = (item) => sessionDates(item).at(-1) || '';
+
+// Jumlah sesi di rekap: angka yang diisi admin, atau otomatis dari jumlah baris jadwal.
+export function recapSessionCount(item) {
+  const manual = normalizeRecap(item?.recap).sessionCount;
+  if (manual) return manual;
+  const count = normalizeSessions(item?.sessions, item).length;
+  return count > 0 ? count : null;
+}
+
 export function normalizeRecap(raw) {
   const recap = raw && typeof raw === 'object' ? raw : {};
   return {
@@ -26,21 +59,39 @@ export function normalizeRecap(raw) {
     videoUrl: isHttpsUrl(recap.videoUrl) ? String(recap.videoUrl).trim() : '',
     photos: (Array.isArray(recap.photos) ? recap.photos : [])
       .map((photo) => ({ url: String(photo?.url || '').trim(), name: String(photo?.name || '').trim() }))
-      .filter((photo) => photo.url),
+      .filter((photo) => photo.url).slice(0, MAX_RECAP_PHOTOS),
+    driveUrl: isHttpsUrl(recap.driveUrl) ? String(recap.driveUrl).trim() : '',
     bookIds: (Array.isArray(recap.bookIds) ? recap.bookIds : [])
       .map(Number).filter((id) => Number.isSafeInteger(id) && id > 0),
   };
 }
 
-const dateValue = (item) => (item.eventDate ? Date.parse(`${item.eventDate}T00:00:00`) : null);
+const time = (date) => (date ? Date.parse(`${date}T00:00:00`) : null);
 
-// "Akan Datang": belum ditandai selesai, yang terdekat lebih dulu (tanpa tanggal di akhir).
-// "Telah Selesai": sudah ditandai selesai oleh admin, yang terbaru lebih dulu.
+// "Akan Datang": belum ditandai selesai, urut dari sesi pertama yang terdekat (tanpa tanggal di akhir).
+// "Telah Selesai": sudah ditandai selesai oleh admin, urut dari sesi terakhir yang terbaru.
 export function splitActivities(items) {
   const list = Array.isArray(items) ? items : [];
   const upcoming = list.filter((item) => !item.isFinished)
-    .sort((a, b) => (dateValue(a) ?? Infinity) - (dateValue(b) ?? Infinity));
+    .sort((a, b) => (time(firstSessionDate(a)) ?? Infinity) - (time(firstSessionDate(b)) ?? Infinity));
   const finished = list.filter((item) => item.isFinished)
-    .sort((a, b) => (dateValue(b) ?? -Infinity) - (dateValue(a) ?? -Infinity));
+    .sort((a, b) => (time(lastSessionDate(b)) ?? -Infinity) - (time(lastSessionDate(a)) ?? -Infinity));
   return { upcoming, finished };
+}
+
+// Tahun yang punya kegiatan, terbaru lebih dulu (untuk pilihan filter).
+export function activityYears(items) {
+  const years = new Set();
+  (Array.isArray(items) ? items : []).forEach((item) => sessionDates(item).forEach((date) => years.add(date.slice(0, 4))));
+  return [...years].sort().reverse();
+}
+
+// Pencarian berdasarkan judul atau pembicara, dan filter tahun (cocok bila salah satu sesi di tahun itu).
+export function filterActivities(items, { query = '', year = '' } = {}) {
+  const needle = String(query).trim().toLowerCase();
+  return (Array.isArray(items) ? items : []).filter((item) => {
+    if (needle && !`${item.title || ''} ${item.speaker || ''}`.toLowerCase().includes(needle)) return false;
+    if (year && !sessionDates(item).some((date) => date.startsWith(`${year}-`))) return false;
+    return true;
+  });
 }

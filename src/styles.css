@@ -3972,3 +3972,67 @@ textarea,
 .recap-book-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; }
 .recap-book-picker label { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; }
 @media (max-width: 700px) { .recap-books { grid-template-columns: 1fr; } .recap-book { grid-template-columns: 84px minmax(0, 1fr); } .recap-book img { width: 84px; } .recap-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Kegiatan: tab, pencarian, jadwal multi-sesi, dan pemilih buku */
+.activities-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; margin-bottom: 30px; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+.activities-tabs { display: flex; gap: 8px; min-width: 0; }
+.activities-tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); background: var(--white); color: var(--ink); font: 600 13px/1 var(--sans); white-space: nowrap; }
+.activities-tabs button span { min-width: 22px; padding: 4px 6px; background: #e6eef8; color: var(--blue); font-size: 11px; text-align: center; }
+.activities-tabs button.is-active { background: var(--blue-deep); border-color: var(--blue-deep); color: #fff; }
+.activities-tabs button.is-active span { background: rgba(255,255,255,.18); color: #fff; }
+.activities-filters { display: flex; gap: 10px; flex: 1 1 280px; justify-content: flex-end; min-width: 0; }
+.activities-search { display: flex; align-items: center; gap: 9px; flex: 1 1 auto; max-width: 340px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); background: var(--white); color: #657187; }
+.activities-search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink); font: 400 14px/1.4 var(--sans); }
+.activities-search:focus-within, .activities-filters select:focus { border-color: var(--blue); }
+.activities-filters select { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); background: var(--white); color: var(--ink); font: 500 13px/1 var(--sans); }
+.activities-more { display: flex; justify-content: center; margin-top: 34px; }
+.activities-more .button span { opacity: .7; font-weight: 500; }
+.activity-badge { padding: 5px 10px; background: #e6eef8; color: var(--blue); font: 700 10px/1.3 var(--sans); letter-spacing: .1em; text-transform: uppercase; }
+.activity-badge.is-finished { background: #e4e7ec; color: #4a566b; }
+.activity-card-meta { width: 100%; }
+.activity-sessions { flex: 1 0 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.activity-sessions li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.activity-sessions b { color: var(--coral); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
+.activity-sessions .activity-sessions-more { display: block; color: #657187; font-weight: 500; }
+.activity-description.is-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.activity-more { padding: 0; margin-top: -6px; }
+.activity-facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.activity-facts li { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); background: var(--white); color: var(--ink); font: 600 11px/1.3 var(--sans); }
+.recap-drive { margin-top: 20px; }
+.recap-header .activity-sessions li { grid-template-columns: 60px minmax(0, 1fr); font-size: 13px; }
+.session-rows { display: grid; gap: 8px; }
+.session-row { display: grid; grid-template-columns: 54px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.session-row b { color: var(--blue); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.session-row input { min-width: 0; width: 100%; }
+.session-row button { background: none; color: #a13b2d; padding: 8px; }
+.session-row button:disabled { opacity: .3; cursor: not-allowed; }
+.session-add { align-self: flex-start; margin-top: 4px; }
+.book-picker { position: relative; }
+.book-picker-control { display: flex; align-items: center; gap: 8px; padding: 0 4px 0 12px; border: 1px solid rgba(16, 34, 63, .22); background: #fff; color: #657187; }
+.book-picker-control:focus-within { border-color: var(--blue); }
+.form-field .book-picker-control input { flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; outline: none; box-shadow: none; }
+.book-picker-control button { display: grid; place-items: center; width: 38px; height: 38px; background: none; color: var(--blue-deep); border-left: 1px solid var(--line); }
+.book-picker-control button svg { transition: transform .15s ease; }
+.book-picker-control button.is-open svg { transform: rotate(180deg); }
+.book-picker-list { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 5; max-height: 260px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; background: #fff; border: 1px solid rgba(16, 34, 63, .22); box-shadow: var(--shadow); overscroll-behavior: contain; }
+.book-picker-list button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 10px; background: none; color: var(--ink); text-align: left; }
+.book-picker-list button:hover, .book-picker-list button:focus-visible { background: #eef3f9; }
+.book-picker-list li[aria-selected="true"] button { color: var(--blue); }
+.book-picker-list strong { display: block; font: 600 13px/1.35 var(--sans); }
+.book-picker-list small { display: block; margin-top: 2px; color: #657187; font-size: 11px; }
+.book-picker-empty, .book-picker-hint { display: block; padding: 10px; color: #657187; font-size: 12px; }
+.book-picker-hint { padding: 8px 0 0; }
+.book-picker-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.book-picker-chips span { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 6px 6px 6px 10px; background: #e6eef8; color: var(--blue-deep); font: 600 12px/1.3 var(--sans); }
+.book-picker-chips button { display: grid; place-items: center; width: 20px; height: 20px; flex: none; background: none; color: inherit; padding: 0; }
+@media (max-width: 700px) {
+  .activities-toolbar { position: sticky; top: 0; z-index: 4; margin: 0 -20px 22px; padding: 12px 20px; background: var(--paper); align-items: stretch; }
+  .activities-tabs { overflow-x: auto; margin: 0 -20px; padding: 0 20px; scrollbar-width: none; }
+  .activities-tabs button { padding: 0 13px; }
+  .activities-filters { flex-basis: 100%; }
+  .activities-search { max-width: none; }
+  .activities-page .ideas-list { padding-bottom: 120px; }
+  .activities-more .button { width: 100%; justify-content: center; }
+  .session-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .session-row b { grid-column: 1 / -1; }
+}

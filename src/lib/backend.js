@@ -1,4 +1,4 @@
-import { normalizeRecap } from './activityRecap.js';
+import { normalizeRecap, normalizeSessions, firstSessionDate } from './activityRecap.js';
 import { createClient } from '@supabase/supabase-js';
 import { DEFAULT_EDITORIAL_IDEAS } from './editorialIdeas.js';
 
@@ -701,6 +701,9 @@ const mapActivity = (row) => ({
   isFinished: Boolean(row.is_finished),
   recap: normalizeRecap(row.recap),
   hasRecapColumns: 'is_finished' in row,
+  // Kolom jadwal sesi baru ada setelah SQL jadwal sesi dijalankan; sebelum itu tanggal lama menjadi Sesi 1.
+  sessions: normalizeSessions(row.sessions, { eventDate: row.event_date, timeNote: row.time_note }),
+  hasSessionsColumn: 'sessions' in row,
 });
 
 export async function loadActivities() {
@@ -716,12 +719,14 @@ export async function loadActivities() {
 
 export async function upsertActivity(activity) {
   if (!supabaseClient) throw new Error('Supabase belum dikonfigurasi.');
+  const sessions = normalizeSessions(activity.sessions, activity);
   const row = {
     title: activity.title,
     speaker: activity.speaker || '',
     description: activity.description || '',
-    event_date: activity.eventDate || null,
-    time_note: activity.timeNote || '',
+    // Tanggal sesi pertama tetap disimpan di kolom lama agar urutan dan tampilan lama tetap benar.
+    event_date: firstSessionDate({ sessions }) || null,
+    time_note: sessions[0]?.timeNote || '',
     location: activity.location || '',
     registration_url: activity.registrationUrl || '',
     status: activity.status === 'Terbit' ? 'Terbit' : 'Draf',
@@ -731,6 +736,7 @@ export async function upsertActivity(activity) {
     row.is_finished = Boolean(activity.isFinished);
     row.recap = normalizeRecap(activity.recap);
   }
+  if (activity.hasSessionsColumn !== false || sessions.length > 1) row.sessions = sessions;
   if (activity.id) row.id = activity.id;
   const { data, error } = await supabaseClient.from('activities').upsert(row).select('*').single();
   assertNoError(error);
