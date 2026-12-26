@@ -3926,3 +3926,49 @@ textarea,
 /* Tautan toko (Shopee / Tokopedia) */
 .footer-column a.footer-store { display: inline-flex; align-items: center; gap: 7px; }
 .store-button { display: inline-flex; align-items: center; gap: 8px; }
+
+/* Kegiatan: Akan Datang / Telah Selesai dan halaman rekap */
+.activities-section + .activities-section { margin-top: 64px; padding-top: 48px; border-top: 1px solid var(--line); }
+.activities-section-head { margin-bottom: 26px; }
+.activities-section-head h2 { margin: 8px 0 0; color: var(--blue-deep); font: 400 clamp(28px, 3vw, 40px)/1.08 var(--display); letter-spacing: -.03em; }
+.activities-section-head h2 em { color: var(--blue); }
+.activity-card-finished { background: #f1f4f8; }
+.recap-shell { padding-top: 40px; padding-bottom: 80px; max-width: 980px; }
+.recap-back { margin-bottom: 28px; }
+.recap-header { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding-bottom: 32px; border-bottom: 1px solid var(--line); }
+.recap-header h1 { margin: 0; color: var(--blue-deep); font: 400 clamp(36px, 5vw, 60px)/1.04 var(--display); letter-spacing: -.035em; }
+.recap-block { padding: 40px 0; border-bottom: 1px solid var(--line); }
+.recap-block:last-child { border-bottom: 0; }
+.recap-block > h2 { margin: 0 0 22px; color: var(--blue-deep); font: 400 clamp(24px, 2.4vw, 32px)/1.1 var(--display); letter-spacing: -.02em; }
+.recap-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px; }
+.recap-stat { background: var(--white); border: 1px solid var(--line); padding: 26px 28px; }
+.recap-stat strong { display: block; color: var(--blue); font: 400 clamp(40px, 5vw, 58px)/1 var(--display); }
+.recap-stat span { display: block; margin-top: 10px; color: #657187; font: 600 11px/1.5 var(--sans); letter-spacing: .1em; text-transform: uppercase; }
+.recap-points { margin: 0; padding-left: 22px; display: grid; gap: 14px; color: var(--ink); font-size: 16px; line-height: 1.75; }
+.recap-points li::marker { color: var(--coral); font-weight: 700; }
+.recap-video { position: relative; aspect-ratio: 16 / 9; background: var(--blue-deep); margin-bottom: 18px; }
+.recap-video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.recap-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px; }
+.recap-gallery figure { margin: 0; background: var(--white); border: 1px solid var(--line); }
+.recap-gallery img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; }
+.recap-gallery figcaption { padding: 12px 14px; color: var(--ink); font-size: 13px; font-weight: 600; }
+.recap-books { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 18px; }
+.recap-book { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 20px; align-items: center; background: var(--white); border: 1px solid var(--line); padding: 20px; }
+.recap-book img { width: 110px; aspect-ratio: 3 / 4; object-fit: contain; background: #edf3f8; }
+.recap-book h3 { margin: 0; color: var(--blue-deep); font: 400 22px/1.15 var(--display); }
+.recap-book p { margin: 6px 0 14px; color: #657187; font-size: 13px; }
+.recap-book-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.recap-check { display: flex !important; align-items: center; gap: 9px; min-height: 46px; color: var(--ink); font-size: 13px; font-weight: 500; text-transform: none; letter-spacing: 0; }
+.recap-check input, .recap-book-picker input { width: auto; flex: none; }
+.recap-form-title { border-top: 1px solid var(--line); padding-top: 18px; }
+.recap-form-title p { margin: 6px 0 0; color: #657187; font-size: 12px; }
+.recap-photo-list { display: grid; gap: 8px; margin-bottom: 10px; }
+.recap-photo-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.recap-photo-row img { width: 52px; height: 52px; object-fit: cover; border: 1px solid var(--line); }
+.recap-photo-row button { background: none; color: #a13b2d; padding: 8px; }
+.recap-photo-upload { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px; border: 1px dashed rgba(16, 34, 63, .3); color: var(--blue); cursor: pointer; text-align: center; }
+.recap-photo-upload small { color: #657187; font-size: 11px; }
+.recap-photo-upload input { display: none; }
+.recap-book-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; }
+.recap-book-picker label { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; }
+@media (max-width: 700px) { .recap-books { grid-template-columns: 1fr; } .recap-book { grid-template-columns: 84px minmax(0, 1fr); } .recap-book img { width: 84px; } .recap-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -1,14 +1,15 @@
-// "Kegiatan": sesi dan kelas bersama penulis. Halaman publik dan pengelolaannya di panel admin.
+// "Kegiatan": sesi dan kelas bersama penulis. Halaman publik, halaman rekap, dan pengelolaannya di panel admin.
 import React, { useEffect, useState } from 'react';
-import { ArrowUpRight, CalendarDays, Check, Edit3, MapPinned, Plus, Trash2, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, CalendarDays, Check, Edit3, FileText, MapPinned, Plus, Trash2, UploadCloud, Users, X } from 'lucide-react';
 import { deleteActivity, loadActivities, upsertActivity } from '../lib/backend.js';
+import { isHttpsUrl, normalizeRecap, splitActivities, youtubeEmbedUrl } from '../lib/activityRecap.js';
 
 const formatDate = (value) => value
   ? new Date(`${value}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   : '';
 
 // Only https links are opened, so a stored value can never run a script.
-export const isRegistrationUrl = (value) => /^https:\/\/\S+$/i.test((value || '').trim());
+export const isRegistrationUrl = isHttpsUrl;
 
 function useActivities(notify) {
   const [items, setItems] = useState([]);
@@ -23,40 +24,169 @@ function useActivities(notify) {
   return { items, setItems, state };
 }
 
+function ActivityMeta({ item }) {
+  return <div className="activity-card-meta">{item.eventDate && <span><CalendarDays size={14} /> {formatDate(item.eventDate)}{item.timeNote ? ` · ${item.timeNote}` : ''}</span>}{!item.eventDate && item.timeNote && <span><CalendarDays size={14} /> {item.timeNote}</span>}{item.location && <span><MapPinned size={14} /> {item.location}</span>}</div>;
+}
+
+function ActivityCard({ item, navigate }) {
+  return <article className={`activity-card ${item.isFinished ? 'activity-card-finished' : ''}`}>
+    <ActivityMeta item={item} />
+    <h2>{item.title}</h2>
+    {item.speaker && <p className="activity-speaker"><Users size={14} /> Bersama {item.speaker}</p>}
+    {item.description && <p className="activity-description">{item.description}</p>}
+    {item.isFinished
+      ? <button className="button button-dark" onClick={() => navigate(`/kegiatan/${item.id}`)}>Lihat Rekap <ArrowUpRight size={16} /></button>
+      : isRegistrationUrl(item.registrationUrl)
+        ? <a className="button button-dark" href={item.registrationUrl.trim()} target="_blank" rel="noopener noreferrer">Daftar sekarang <ArrowUpRight size={16} /></a>
+        : <span className="activity-soon">Pendaftaran segera dibuka</span>}
+  </article>;
+}
+
 export function ActivitiesPage({ navigate }) {
   const { items, state } = useActivities();
-  const entries = items.filter((item) => item.status === 'Terbit');
+  const { upcoming, finished } = splitActivities(items.filter((item) => item.status === 'Terbit'));
   return <div className="ideas-page activities-page">
     <section className="ideas-hero section-shell"><h1>Kegiatan<em>.</em></h1><p>Sesi dan kelas bersama para penulis Pustaka Alternatif Indonesia. Pilih sesi yang Anda minati dan daftar melalui formulir pendaftarannya.</p></section>
     <section className="ideas-list section-shell">
       {state === 'loading' ? <p className="activities-status">Memuat kegiatan…</p>
         : state === 'error' ? <p className="activities-status">Kegiatan belum dapat dimuat. Coba muat ulang halaman ini.</p>
-          : entries.length ? <div className="activities-grid">{entries.map((item) => <article className="activity-card" key={item.id}>
-            <div className="activity-card-meta">{item.eventDate && <span><CalendarDays size={14} /> {formatDate(item.eventDate)}{item.timeNote ? ` · ${item.timeNote}` : ''}</span>}{!item.eventDate && item.timeNote && <span><CalendarDays size={14} /> {item.timeNote}</span>}{item.location && <span><MapPinned size={14} /> {item.location}</span>}</div>
-            <h2>{item.title}</h2>
-            {item.speaker && <p className="activity-speaker"><Users size={14} /> Bersama {item.speaker}</p>}
-            {item.description && <p className="activity-description">{item.description}</p>}
-            {isRegistrationUrl(item.registrationUrl)
-              ? <a className="button button-dark" href={item.registrationUrl.trim()} target="_blank" rel="noopener noreferrer">Daftar sekarang <ArrowUpRight size={16} /></a>
-              : <span className="activity-soon">Pendaftaran segera dibuka</span>}
-          </article>)}</div>
-            : <div className="ideas-empty"><span className="eyebrow">Segera hadir</span><h2>Sesi berikutnya sedang disiapkan.</h2><p>Jadwal kelas dan sesi bersama penulis akan diumumkan di halaman ini.</p><button className="text-button" onClick={() => navigate('/katalog')}>Jelajahi katalog buku <ArrowUpRight size={15} /></button></div>}
+          : <>
+            <div className="activities-section">
+              <div className="activities-section-head"><span className="eyebrow">Akan Datang</span><h2>Sesi yang <em>akan datang.</em></h2></div>
+              {upcoming.length ? <div className="activities-grid">{upcoming.map((item) => <ActivityCard key={item.id} item={item} navigate={navigate} />)}</div>
+                : <div className="ideas-empty"><span className="eyebrow">Segera hadir</span><h2>Sesi berikutnya sedang disiapkan.</h2><p>Jadwal kelas dan sesi bersama penulis akan diumumkan di halaman ini.</p><button className="text-button" onClick={() => navigate('/katalog')}>Jelajahi katalog buku <ArrowUpRight size={15} /></button></div>}
+            </div>
+            <div className="activities-section">
+              <div className="activities-section-head"><span className="eyebrow">Telah Selesai</span><h2>Sesi yang <em>telah selesai.</em></h2></div>
+              {finished.length ? <div className="activities-grid">{finished.map((item) => <ActivityCard key={item.id} item={item} navigate={navigate} />)}</div>
+                : <p className="activities-status">Belum ada kegiatan yang selesai. Rekap setiap sesi akan tersedia di sini.</p>}
+            </div>
+          </>}
     </section>
   </div>;
 }
 
-const emptyActivity = { title: '', speaker: '', description: '', eventDate: '', timeNote: '', location: '', registrationUrl: '', status: 'Draf' };
+// Halaman rekap sebuah kegiatan yang telah selesai.
+export function ActivityRecapPage({ activityId, books, navigate }) {
+  const { items, state } = useActivities();
+  const item = items.find((entry) => String(entry.id) === String(activityId) && entry.status === 'Terbit' && entry.isFinished);
+  const back = <button className="text-button recap-back" onClick={() => navigate('/kegiatan')}><ArrowLeft size={15} /> Kembali ke Kegiatan</button>;
+  if (state === 'loading') return <div className="ideas-page recap-page"><section className="section-shell recap-shell"><p className="activities-status">Memuat rekap…</p></section></div>;
+  if (!item) return <div className="ideas-page recap-page"><section className="section-shell recap-shell">{back}<div className="ideas-empty"><span className="eyebrow">Rekap kegiatan</span><h2>Rekap belum tersedia.</h2><p>{state === 'error' ? 'Rekap belum dapat dimuat. Coba muat ulang halaman ini.' : 'Kegiatan ini belum selesai atau rekapnya belum diterbitkan.'}</p></div></section></div>;
 
-function ActivityModal({ initial, authors, onClose, onSave }) {
+  const recap = item.recap;
+  const embedUrl = youtubeEmbedUrl(recap.videoUrl);
+  const recapBooks = recap.bookIds.map((id) => (books || []).find((book) => Number(book.id) === id)).filter(Boolean);
+  const hasData = recap.participantCount || recap.sessionCount;
+  const isEmpty = !hasData && !recap.conclusions.length && !recap.videoUrl && !recap.photos.length && !recapBooks.length;
+
+  return <div className="ideas-page recap-page">
+    <section className="section-shell recap-shell">
+      {back}
+      <header className="recap-header">
+        <span className="eyebrow">Rekap kegiatan · Telah selesai</span>
+        <h1>{item.title}</h1>
+        {item.speaker && <p className="activity-speaker"><Users size={14} /> Bersama {item.speaker}</p>}
+        <ActivityMeta item={item} />
+      </header>
+
+      {isEmpty && <p className="activities-status">Rekap kegiatan ini sedang disiapkan.</p>}
+
+      {hasData ? <section className="recap-block" aria-labelledby="recap-data"><h2 id="recap-data">Data Acara</h2>
+        <div className="recap-stats">
+          {recap.participantCount ? <div className="recap-stat"><strong>{recap.participantCount.toLocaleString('id-ID')}</strong><span>Peserta</span></div> : null}
+          {recap.sessionCount ? <div className="recap-stat"><strong>{recap.sessionCount.toLocaleString('id-ID')}</strong><span>Sesi kegiatan</span></div> : null}
+        </div>
+      </section> : null}
+
+      {recap.conclusions.length ? <section className="recap-block" aria-labelledby="recap-conclusions"><h2 id="recap-conclusions">Kesimpulan</h2>
+        <ol className="recap-points">{recap.conclusions.map((point, index) => <li key={index}>{point}</li>)}</ol>
+      </section> : null}
+
+      {recap.videoUrl ? <section className="recap-block" aria-labelledby="recap-video"><h2 id="recap-video">Link Video</h2>
+        {embedUrl && <div className="recap-video"><iframe src={embedUrl} title={`Tayangan ulang ${item.title}`} loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" /></div>}
+        <a className="button button-ghost" href={recap.videoUrl} target="_blank" rel="noopener noreferrer">Tonton tayangan ulang <ArrowUpRight size={16} /></a>
+      </section> : null}
+
+      {recap.photos.length ? <section className="recap-block" aria-labelledby="recap-gallery"><h2 id="recap-gallery">Galeri Foto</h2>
+        <div className="recap-gallery">{recap.photos.map((photo, index) => <figure key={`${photo.url}-${index}`}><img src={photo.url} alt={photo.name ? `${photo.name} bersama bukunya` : 'Peserta bersama bukunya'} loading="lazy" /><figcaption>{photo.name || 'Peserta'}</figcaption></figure>)}</div>
+      </section> : null}
+
+      {recapBooks.length ? <section className="recap-block" aria-labelledby="recap-books"><h2 id="recap-books">Tautan Buku</h2>
+        <div className="recap-books">{recapBooks.map((book) => {
+          const canOrder = book.status === 'Telah terbit' && book.priceIdr;
+          return <article className="recap-book" key={book.id}>
+            <img src={book.image} alt={`Sampul ${book.title}`} loading="lazy" />
+            <div><h3>{book.title}</h3><p>{book.author}{book.price ? ` · ${book.price}` : ''}</p>
+              <div className="recap-book-actions">
+                {canOrder ? <button className="button button-dark" onClick={() => navigate(`/checkout/${book.slug}`)}>Checkout buku <ArrowUpRight size={16} /></button> : null}
+                <button className="text-button" onClick={() => navigate(`/buku/${book.slug}`)}>Lihat detail buku <ArrowUpRight size={15} /></button>
+              </div>
+            </div>
+          </article>;
+        })}</div>
+      </section> : null}
+    </section>
+  </div>;
+}
+
+const emptyRecapForm = { participantCount: '', sessionCount: '', conclusionsText: '', videoUrl: '', photos: [], bookIds: [] };
+const emptyActivity = { title: '', speaker: '', description: '', eventDate: '', timeNote: '', location: '', registrationUrl: '', status: 'Draf', isFinished: false };
+
+const toRecapForm = (recap) => {
+  const clean = normalizeRecap(recap);
+  return {
+    participantCount: clean.participantCount ?? '',
+    sessionCount: clean.sessionCount ?? '',
+    conclusionsText: clean.conclusions.join('\n'),
+    videoUrl: clean.videoUrl,
+    photos: clean.photos,
+    bookIds: clean.bookIds,
+  };
+};
+
+function ActivityModal({ initial, authors, books, onClose, onSave, onUploadImage, notify }) {
   const editing = Boolean(initial);
-  const [form, setForm] = useState(() => initial ? { ...initial } : { ...emptyActivity });
+  const [form, setForm] = useState(() => initial ? { ...emptyActivity, ...initial } : { ...emptyActivity });
+  const [recap, setRecap] = useState(() => initial ? toRecapForm(initial.recap) : { ...emptyRecapForm });
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const updateRecap = (key, value) => setRecap((current) => ({ ...current, [key]: value }));
   const submit = async (event) => {
     event.preventDefault();
     setSaving(true);
-    try { if (await onSave(form)) onClose(); } finally { setSaving(false); }
+    try {
+      const saved = await onSave({
+        ...form,
+        recap: {
+          participantCount: recap.participantCount,
+          sessionCount: recap.sessionCount,
+          conclusions: recap.conclusionsText.split('\n'),
+          videoUrl: recap.videoUrl.trim(),
+          photos: recap.photos,
+          bookIds: recap.bookIds,
+        },
+      });
+      if (saved) onClose();
+    } finally { setSaving(false); }
   };
+  const addPhotos = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    if (!onUploadImage) { notify?.('Unggah foto belum tersedia.', 'error'); return; }
+    setUploading(true);
+    try {
+      for (const file of files) {
+        const url = await onUploadImage(file, `kegiatan-${form.title || 'rekap'}`);
+        setRecap((current) => ({ ...current, photos: [...current.photos, { url, name: '' }] }));
+      }
+    } catch (error) { notify?.(error.message, 'error'); } finally { setUploading(false); }
+  };
+  const setPhotoName = (index, name) => setRecap((current) => ({ ...current, photos: current.photos.map((photo, i) => i === index ? { ...photo, name } : photo) }));
+  const removePhoto = (index) => setRecap((current) => ({ ...current, photos: current.photos.filter((_, i) => i !== index) }));
+  const toggleBook = (id) => setRecap((current) => ({ ...current, bookIds: current.bookIds.includes(id) ? current.bookIds.filter((item) => item !== id) : [...current.bookIds, id] }));
+
   return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="book-modal"><div className="modal-heading"><div><span className="eyebrow">Kegiatan / {editing ? 'Edit sesi' : 'Sesi baru'}</span><h2>{editing ? 'Edit' : 'Tambah'} <em>kegiatan.</em></h2><p>Sesi berstatus Terbit langsung tampil di halaman Kegiatan.</p></div><button className="close-button" type="button" aria-label="Tutup" onClick={onClose}><X size={19} /></button></div>
     <form onSubmit={submit}><div className="form-grid">
       <label className="form-field wide"><span>Judul sesi <b>*</b></span><input required maxLength="180" value={form.title} onChange={(event) => update('title', event.target.value)} placeholder="Contoh: Mendaras Polemik Kitab Suci" /></label>
@@ -65,19 +195,36 @@ function ActivityModal({ initial, authors, onClose, onSave }) {
       <label className="form-field"><span>Waktu</span><input maxLength="80" value={form.timeNote} onChange={(event) => update('timeNote', event.target.value)} placeholder="Contoh: 19.30 WIB" /></label>
       <label className="form-field wide"><span>Tempat</span><input maxLength="140" value={form.location} onChange={(event) => update('location', event.target.value)} placeholder="Contoh: Daring via Zoom" /></label>
       <label className="form-field wide"><span>Tautan pendaftaran (Google Form)</span><input type="url" pattern="https://.+" maxLength="500" value={form.registrationUrl} onChange={(event) => update('registrationUrl', event.target.value)} placeholder="https://forms.gle/…" /></label>
-      <label className="form-field wide"><span>Deskripsi singkat</span><textarea rows="4" maxLength="1200" value={form.description} onChange={(event) => update('description', event.target.value)} placeholder="Apa yang dibahas pada sesi ini…" /></label>
+      <label className="form-field wide"><span>Deskripsi singkat</span><textarea rows="4" maxLength="4000" value={form.description} onChange={(event) => update('description', event.target.value)} placeholder="Apa yang dibahas pada sesi ini…" /></label>
       <label className="form-field"><span>Status</span><select value={form.status} onChange={(event) => update('status', event.target.value)}><option>Draf</option><option>Terbit</option></select></label>
-    </div><div className="modal-actions"><button type="button" className="button button-ghost" onClick={onClose}>Batal</button><button type="submit" className="button button-dark" disabled={saving}><Check size={16} /> {saving ? 'Menyimpan…' : editing ? 'Simpan perubahan' : 'Simpan kegiatan'}</button></div></form>
+      <label className="form-field recap-toggle"><span>Tahap acara</span><span className="recap-check"><input type="checkbox" checked={Boolean(form.isFinished)} onChange={(event) => update('isFinished', event.target.checked)} /> Acara telah selesai (tampilkan tombol Lihat Rekap)</span></label>
+
+      {form.isFinished && <>
+        <div className="form-field wide recap-form-title"><span className="eyebrow">Rekap kegiatan</span><p>Bagian yang dikosongkan tidak ditampilkan di halaman rekap.</p></div>
+        <label className="form-field"><span>Jumlah peserta</span><input type="number" min="0" step="1" value={recap.participantCount} onChange={(event) => updateRecap('participantCount', event.target.value)} placeholder="Contoh: 120" /></label>
+        <label className="form-field"><span>Jumlah sesi kegiatan</span><input type="number" min="0" step="1" value={recap.sessionCount} onChange={(event) => updateRecap('sessionCount', event.target.value)} placeholder="Contoh: 3" /></label>
+        <label className="form-field wide"><span>Kesimpulan (satu poin per baris)</span><textarea rows="6" maxLength="6000" value={recap.conclusionsText} onChange={(event) => updateRecap('conclusionsText', event.target.value)} placeholder={'Poin penting pertama hasil diskusi\nPoin penting kedua…'} /></label>
+        <label className="form-field wide"><span>Link video tayangan ulang (YouTube atau lainnya)</span><input type="url" pattern="https://.+" maxLength="500" value={recap.videoUrl} onChange={(event) => updateRecap('videoUrl', event.target.value)} placeholder="https://youtu.be/…" /></label>
+        <div className="form-field wide"><span>Galeri foto peserta</span>
+          <div className="recap-photo-list">{recap.photos.map((photo, index) => <div className="recap-photo-row" key={`${photo.url}-${index}`}><img src={photo.url} alt="" /><input maxLength="120" value={photo.name} onChange={(event) => setPhotoName(index, event.target.value)} placeholder="Nama peserta" aria-label={`Nama peserta foto ${index + 1}`} /><button type="button" title="Hapus foto" aria-label={`Hapus foto ${index + 1}`} onClick={() => removePhoto(index)}><Trash2 size={15} /></button></div>)}</div>
+          <label className="recap-photo-upload"><UploadCloud size={17} /><strong>{uploading ? 'Mengunggah foto…' : 'Tambah foto dari perangkat'}</strong><small>PNG, JPG, atau WEBP · maksimal 10 MB per foto · bisa memilih beberapa sekaligus</small><input type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={uploading} onChange={(event) => { void addPhotos(event.target.files); event.target.value = ''; }} /></label>
+        </div>
+        <div className="form-field wide"><span>Tautan buku yang dibahas</span>
+          <div className="recap-book-picker">{(books || []).map((book) => <label key={book.id}><input type="checkbox" checked={recap.bookIds.includes(Number(book.id))} onChange={() => toggleBook(Number(book.id))} /> {book.title}</label>)}{!(books || []).length && <small>Belum ada buku di katalog.</small>}</div>
+        </div>
+      </>}
+    </div><div className="modal-actions"><button type="button" className="button button-ghost" onClick={onClose}>Batal</button><button type="submit" className="button button-dark" disabled={saving || uploading}><Check size={16} /> {saving ? 'Menyimpan…' : editing ? 'Simpan perubahan' : 'Simpan kegiatan'}</button></div></form>
   </section></div>;
 }
 
-export function AdminActivities({ authors, notify }) {
+export function AdminActivities({ authors, books, notify, onUploadImage }) {
   const { items, setItems, state } = useActivities(notify);
   const [modal, setModal] = useState(null);
   const save = async (form) => {
     const url = (form.registrationUrl || '').trim();
     if (!form.title.trim()) { notify('Isi judul sesi terlebih dahulu.', 'error'); return false; }
     if (url && !isRegistrationUrl(url)) { notify('Tautan pendaftaran harus diawali https://', 'error'); return false; }
+    if (form.recap?.videoUrl && !isHttpsUrl(form.recap.videoUrl)) { notify('Link video harus diawali https://', 'error'); return false; }
     try {
       const saved = await upsertActivity({ ...form, title: form.title.trim(), registrationUrl: url });
       setItems((current) => current.some((item) => item.id === saved.id) ? current.map((item) => item.id === saved.id ? saved : item) : [saved, ...current]);
@@ -93,12 +240,12 @@ export function AdminActivities({ authors, notify }) {
       notify(`Kegiatan “${item.title}” dihapus.`, 'info');
     } catch (error) { notify(error.message, 'error'); }
   };
-  return <div className="admin-activities"><div className="admin-page-heading"><div><span className="eyebrow">Sesi & kelas</span><h1>Kelola <em>kegiatan.</em></h1><p>Tambah sesi atau kelas bersama penulis, lengkap dengan tautan pendaftaran Google Form.</p></div><button className="button button-dark" onClick={() => setModal('add')}><Plus size={17} /> Tambah kegiatan</button></div>
+  return <div className="admin-activities"><div className="admin-page-heading"><div><span className="eyebrow">Sesi & kelas</span><h1>Kelola <em>kegiatan.</em></h1><p>Tambah sesi atau kelas bersama penulis, lengkap dengan tautan pendaftaran. Setelah acara selesai, tandai selesai dan isi rekapnya.</p></div><button className="button button-dark" onClick={() => setModal('add')}><Plus size={17} /> Tambah kegiatan</button></div>
     <section className="admin-panel author-manager-panel"><div className="author-manager-head"><span>Sesi</span><span>Jadwal</span><span>Status</span><span>Aksi</span></div>
-      {items.map((item) => <div className="author-manager-row" key={item.id}><div className="author-identity"><span className="author-initials"><CalendarDays size={16} /></span><div><strong>{item.title}</strong><small>{item.speaker ? `Bersama ${item.speaker}` : 'Pembicara belum diisi'} · {isRegistrationUrl(item.registrationUrl) ? 'Tautan pendaftaran terpasang' : 'Belum ada tautan pendaftaran'}</small></div></div><span className="author-focus">{formatDate(item.eventDate) || 'Belum dijadwalkan'}</span><span className="author-focus">{item.status}</span><div className="manager-actions"><button title="Edit kegiatan" aria-label={`Edit ${item.title}`} onClick={() => setModal({ item })}><Edit3 size={16} /></button><button title="Hapus kegiatan" aria-label={`Hapus ${item.title}`} onClick={() => remove(item)}><Trash2 size={16} /></button></div></div>)}
+      {items.map((item) => <div className="author-manager-row" key={item.id}><div className="author-identity"><span className="author-initials">{item.isFinished ? <FileText size={16} /> : <CalendarDays size={16} />}</span><div><strong>{item.title}</strong><small>{item.speaker ? `Bersama ${item.speaker}` : 'Pembicara belum diisi'} · {item.isFinished ? 'Rekap dapat dilihat pengunjung' : isRegistrationUrl(item.registrationUrl) ? 'Tautan pendaftaran terpasang' : 'Belum ada tautan pendaftaran'}</small></div></div><span className="author-focus">{formatDate(item.eventDate) || 'Belum dijadwalkan'}</span><span className="author-focus">{item.status} · {item.isFinished ? 'Telah selesai' : 'Akan datang'}</span><div className="manager-actions"><button title={item.isFinished ? 'Edit kegiatan dan rekap' : 'Edit kegiatan'} aria-label={`Edit ${item.title}`} onClick={() => setModal({ item })}><Edit3 size={16} /></button><button title="Hapus kegiatan" aria-label={`Hapus ${item.title}`} onClick={() => remove(item)}><Trash2 size={16} /></button></div></div>)}
       {state === 'ready' && !items.length && <div className="empty-state small"><CalendarDays size={24} /><p>Belum ada kegiatan. Tambahkan sesi pertama.</p></div>}
       {state === 'loading' && <div className="empty-state small"><p>Memuat kegiatan…</p></div>}
     </section>
-    {modal && <ActivityModal initial={modal === 'add' ? null : modal.item} authors={authors} onClose={() => setModal(null)} onSave={save} />}
+    {modal && <ActivityModal initial={modal === 'add' ? null : modal.item} authors={authors} books={books} onClose={() => setModal(null)} onSave={save} onUploadImage={onUploadImage} notify={notify} />}
   </div>;
 }

@@ -76,7 +76,7 @@ import {
   verifyRecoveryOtpAndSetPassword,
 } from './lib/backend.js';
 import { RichTextEditor } from './components/RichTextEditor.jsx';
-import { ActivitiesPage, AdminActivities } from './components/Kegiatan.jsx';
+import { ActivitiesPage, ActivityRecapPage, AdminActivities } from './components/Kegiatan.jsx';
 import { hasHtmlTags, sanitizeInlineHtml, sanitizeRichHtml, stripHtml } from './lib/richText.js';
 import { cleanStoreUrl, comparePublish, isFullPublishDate, publishDateLabel, publishYear, storeLinksFor } from './lib/bookMeta.js';
 
@@ -693,6 +693,7 @@ function App() {
   const bookMatch = route.match(/^\/buku\/([^/]+)/);
   const checkoutMatch = route.match(/^\/checkout\/([^/]+)/);
   const ideaMatch = route.match(/^\/ruang-ide\/([^/]+)/);
+  const activityMatch = route.match(/^\/kegiatan\/([^/]+)/);
   const selectedBook = bookMatch
     ? visibleBooks.find((book) => book.slug === bookMatch[1])
     : checkoutMatch ? visibleBooks.find((book) => book.slug === checkoutMatch[1]) : null;
@@ -742,11 +743,12 @@ function App() {
           {route === '/tentang' && <AboutPage settings={siteSettings} navigate={navigate} />}
           {route === '/ruang-ide' && <IdeasPage settings={siteSettings} navigate={navigate} />}
           {route === '/kegiatan' && <ActivitiesPage navigate={navigate} />}
+          {activityMatch && <ActivityRecapPage activityId={decodeURIComponent(activityMatch[1])} books={visibleBooks} navigate={navigate} />}
           {ideaMatch && <IdeaDetailPage item={selectedIdea} navigate={navigate} />}
           {route === '/naskah-kerjasama' && <SubmissionsPage settings={siteSettings} />}
           {route.startsWith('/checkout/') && <CheckoutPage book={selectedBook} settings={siteSettings} navigate={navigate} onCreated={addOrder} notify={notify} />}
           {bookMatch && <BookDetail book={selectedBook} books={visibleBooks} settings={siteSettings} navigate={navigate} />}
-          {!bookMatch && !ideaMatch && !route.startsWith('/checkout/') && !['/', '/katalog', '/tentang', '/ruang-ide', '/kegiatan', '/naskah-kerjasama'].includes(route) && <NotFound navigate={navigate} />}
+          {!bookMatch && !ideaMatch && !activityMatch && !route.startsWith('/checkout/') && !['/', '/katalog', '/tentang', '/ruang-ide', '/kegiatan', '/naskah-kerjasama'].includes(route) && <NotFound navigate={navigate} />}
         </PublicShell>
       )}
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
@@ -1440,7 +1442,7 @@ function AdminShell({
             : isAuthors ? <AdminAuthors authors={authors} books={books} openModal={() => setAuthorModal('add')} openEdit={(author) => setAuthorModal({ type: 'edit', author })} deleteAuthor={deleteAuthor} />
               : isOrders ? <AdminOrders orders={orders} onStatusChange={onOrderStatus} />
                 : isIdeas ? <AdminIdeas settings={siteSettings} onSave={onSaveSettings} notify={notify} onUploadImage={onUploadCover} />
-                  : isActivities ? <AdminActivities authors={authors} notify={notify} />
+                  : isActivities ? <AdminActivities authors={authors} books={books} notify={notify} onUploadImage={onUploadCover} />
                   : isSettings ? <AdminSettings settings={siteSettings} onSave={onSaveSettings} notify={notify} navigate={navigate} onUploadLogo={onUploadCover} />
                   : isProfile ? <AdminProfile profile={profile} user={user} onSave={saveProfile} onSignOut={onSignOut} notify={notify} logoUrl={siteSettings.logoUrl} />
                     : <AdminOverview books={books} orders={orders} stats={stats} openModal={() => setModal('add')} navigate={navigate} />}

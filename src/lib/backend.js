@@ -1,3 +1,4 @@
+import { normalizeRecap } from './activityRecap.js';
 import { createClient } from '@supabase/supabase-js';
 import { DEFAULT_EDITORIAL_IDEAS } from './editorialIdeas.js';
 
@@ -696,6 +697,10 @@ const mapActivity = (row) => ({
   location: row.location || '',
   registrationUrl: row.registration_url || '',
   status: row.status || 'Draf',
+  // Kolom rekap baru ada setelah SQL rekap kegiatan dijalankan.
+  isFinished: Boolean(row.is_finished),
+  recap: normalizeRecap(row.recap),
+  hasRecapColumns: 'is_finished' in row,
 });
 
 export async function loadActivities() {
@@ -722,6 +727,10 @@ export async function upsertActivity(activity) {
     status: activity.status === 'Terbit' ? 'Terbit' : 'Draf',
     updated_at: new Date().toISOString(),
   };
+  if (activity.hasRecapColumns !== false || activity.isFinished) {
+    row.is_finished = Boolean(activity.isFinished);
+    row.recap = normalizeRecap(activity.recap);
+  }
   if (activity.id) row.id = activity.id;
   const { data, error } = await supabaseClient.from('activities').upsert(row).select('*').single();
   assertNoError(error);

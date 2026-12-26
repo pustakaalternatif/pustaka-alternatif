@@ -308,3 +308,7 @@ alter table public.books add constraint books_shopee_url_https
 alter table public.books drop constraint if exists books_tokopedia_url_https;
 alter table public.books add constraint books_tokopedia_url_https
   check (tokopedia_url is null or tokopedia_url = '' or tokopedia_url ~ '^https://');
+
+-- Rekap kegiatan (lihat migrations/20261226_activity_recap.sql).
+alter table public.activities add column if not exists is_finished boolean not null default false;
+alter table public.activities add column if not exists recap jsonb not null default '{}'::jsonb;
