@@ -16,6 +16,16 @@ const toCount = (value) => {
   return Number.isFinite(number) && number > 0 ? Math.round(number) : null;
 };
 
+// Jenis kegiatan yang tampil sebagai menu di halaman Kegiatan. Nilai yang disimpan adalah `slug`.
+export const ACTIVITY_CATEGORIES = [
+  { slug: 'interaksi-penulis', label: 'Interaksi dengan Penulis', intro: 'Bedah buku, kelas, dan sesi tanya jawab langsung bersama para penulis.' },
+  { slug: 'konferensi-diskusi', label: 'Konferensi dan Diskusi', intro: 'Forum, seminar, dan diskusi terbuka seputar gagasan dalam buku-buku kami.' },
+  { slug: 'riset-menulis', label: 'Riset dan Menulis', intro: 'Kelas dan pendampingan riset serta penulisan bagi pembaca dan calon penulis.' },
+  { slug: 'wawancara-dialog', label: 'Wawancara dan Dialog', intro: 'Wawancara dan percakapan mendalam dengan penulis, peneliti, dan pemikir.' },
+];
+export const normalizeCategory = (value) => (ACTIVITY_CATEGORIES.some((item) => item.slug === value) ? value : '');
+export const categoryLabel = (value) => ACTIVITY_CATEGORIES.find((item) => item.slug === value)?.label || '';
+
 // Batas foto pilihan yang tampil di halaman rekap; foto lengkap ada di folder Google Drive.
 export const MAX_RECAP_PHOTOS = 20;
 
@@ -86,11 +96,12 @@ export function activityYears(items) {
   return [...years].sort().reverse();
 }
 
-// Pencarian berdasarkan judul atau pembicara, dan filter tahun (cocok bila salah satu sesi di tahun itu).
-export function filterActivities(items, { query = '', year = '' } = {}) {
+// Pencarian berdasarkan judul atau pembicara, filter tahun (cocok bila salah satu sesi di tahun itu), dan jenis kegiatan.
+export function filterActivities(items, { query = '', year = '', category = '' } = {}) {
   const needle = String(query).trim().toLowerCase();
   return (Array.isArray(items) ? items : []).filter((item) => {
     if (needle && !`${item.title || ''} ${item.speaker || ''}`.toLowerCase().includes(needle)) return false;
+    if (category && item.category !== category) return false;
     if (year && !sessionDates(item).some((date) => date.startsWith(`${year}-`))) return false;
     return true;
   });

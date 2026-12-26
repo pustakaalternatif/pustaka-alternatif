@@ -313,3 +313,4 @@ alter table public.books add constraint books_tokopedia_url_https
 alter table public.activities add column if not exists is_finished boolean not null default false;
 alter table public.activities add column if not exists recap jsonb not null default '{}'::jsonb;
 alter table public.activities add column if not exists sessions jsonb not null default '[]'::jsonb;
+alter table public.activities add column if not exists category text not null default '';

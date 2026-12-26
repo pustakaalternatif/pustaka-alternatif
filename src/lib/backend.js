@@ -1,4 +1,4 @@
-import { normalizeRecap, normalizeSessions, firstSessionDate } from './activityRecap.js';
+import { normalizeCategory, normalizeRecap, normalizeSessions, firstSessionDate } from './activityRecap.js';
 import { createClient } from '@supabase/supabase-js';
 import { DEFAULT_EDITORIAL_IDEAS } from './editorialIdeas.js';
 
@@ -704,6 +704,9 @@ const mapActivity = (row) => ({
   // Kolom jadwal sesi baru ada setelah SQL jadwal sesi dijalankan; sebelum itu tanggal lama menjadi Sesi 1.
   sessions: normalizeSessions(row.sessions, { eventDate: row.event_date, timeNote: row.time_note }),
   hasSessionsColumn: 'sessions' in row,
+  // Kolom jenis kegiatan baru ada setelah SQL jenis kegiatan dijalankan.
+  category: normalizeCategory(row.category),
+  hasCategoryColumn: 'category' in row,
 });
 
 export async function loadActivities() {
@@ -737,6 +740,8 @@ export async function upsertActivity(activity) {
     row.recap = normalizeRecap(activity.recap);
   }
   if (activity.hasSessionsColumn !== false || sessions.length > 1) row.sessions = sessions;
+  const category = normalizeCategory(activity.category);
+  if (activity.hasCategoryColumn !== false || category) row.category = category;
   if (activity.id) row.id = activity.id;
   const { data, error } = await supabaseClient.from('activities').upsert(row).select('*').single();
   assertNoError(error);
