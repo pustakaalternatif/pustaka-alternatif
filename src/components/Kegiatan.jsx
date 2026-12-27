@@ -97,6 +97,9 @@ export function ActivitiesPage({ navigate }) {
   const finishedShown = finishedList.slice(0, visible);
   const filtered = Boolean(query.trim() || (isArchive && year));
   const open = (next) => { setView(next); setQuery(''); setYear(''); setVisible(PAGE_SIZE); };
+  const listRef = useRef(null);
+  // Nama jenis kegiatan di teks pengantar: buka jenisnya lalu bawa pengunjung ke daftarnya.
+  const openFromHero = (slug) => { open(slug); listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const heading = isArchive ? 'Arsip Kegiatan' : category ? category.label : 'Akan Datang';
   const intro = isArchive ? 'Kegiatan yang telah selesai, lengkap dengan rekap, kesimpulan, dan dokumentasinya.'
     : category ? category.intro
@@ -104,8 +107,8 @@ export function ActivitiesPage({ navigate }) {
   const noMatch = <p className="events-empty">Tidak ada kegiatan yang cocok dengan pencarian. <button type="button" className="text-button" onClick={() => { setQuery(''); setYear(''); }}>Hapus pencarian</button></p>;
 
   return <div className="ideas-page activities-page">
-    <section className="ideas-hero section-shell"><h1>Kegiatan<em>.</em></h1><p>Sesi dan kelas bersama para penulis Pustaka Alternatif Indonesia. Pilih sesi yang Anda minati dan daftar melalui formulir pendaftarannya.</p></section>
-    <section className="ideas-list section-shell">
+    <section className="ideas-hero section-shell"><h1>Kegiatan<em>.</em></h1><p>Pustaka Alternatif menyelenggarakan berbagai kegiatan untuk edukasi publik, termasuk {ACTIVITY_CATEGORIES.map((entry, index) => <React.Fragment key={entry.slug}>{index === ACTIVITY_CATEGORIES.length - 1 ? 'serta ' : ''}<button type="button" className="hero-category-link" onClick={() => openFromHero(entry.slug)}>{entry.label}</button>{index < ACTIVITY_CATEGORIES.length - 1 ? ', ' : '.'}</React.Fragment>)}</p></section>
+    <section className="ideas-list section-shell" ref={listRef}>
       {state === 'loading' ? <p className="activities-status">Memuat kegiatan…</p>
         : state === 'error' ? <p className="activities-status">Kegiatan belum dapat dimuat. Coba muat ulang halaman ini.</p>
           : <div className="events-layout">

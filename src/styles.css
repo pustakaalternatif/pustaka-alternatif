@@ -4088,3 +4088,8 @@ textarea,
   .event-actions .button { width: 100%; justify-content: center; }
   .event-detail { padding: 14px; }
 }
+
+/* Nama jenis kegiatan yang bisa diklik di teks pengantar halaman Kegiatan */
+.hero-category-link { display: inline; padding: 0; border: 0; background: none; color: #fff; font: inherit; font-weight: 600; text-align: inherit; text-decoration: underline; text-decoration-color: var(--coral); text-decoration-thickness: 1.5px; text-underline-offset: 4px; cursor: pointer; }
+.hero-category-link:hover, .hero-category-link:focus-visible { color: var(--coral); }
+.activities-page .ideas-list { scroll-margin-top: 96px; }

@@ -18,7 +18,7 @@ const toCount = (value) => {
 
 // Jenis kegiatan yang tampil sebagai menu di halaman Kegiatan. Nilai yang disimpan adalah `slug`.
 export const ACTIVITY_CATEGORIES = [
-  { slug: 'interaksi-penulis', label: 'Interaksi dengan Penulis', intro: 'Bedah buku, kelas, dan sesi tanya jawab langsung bersama para penulis.' },
+  { slug: 'interaksi-penulis', label: 'Interaksi dengan Penulis', intro: 'Pilih sesi yang Anda minati dan daftar melalui formulir pendaftarannya.' },
   { slug: 'konferensi-diskusi', label: 'Konferensi dan Diskusi', intro: 'Forum, seminar, dan diskusi terbuka seputar gagasan dalam buku-buku kami.' },
   { slug: 'riset-menulis', label: 'Riset dan Menulis', intro: 'Kelas dan pendampingan riset serta penulisan bagi pembaca dan calon penulis.' },
   { slug: 'wawancara-dialog', label: 'Wawancara dan Dialog', intro: 'Wawancara dan percakapan mendalam dengan penulis, peneliti, dan pemikir.' },
