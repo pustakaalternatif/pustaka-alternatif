@@ -1,6 +1,5 @@
-// Memperkecil dan mengompres gambar di perangkat sebelum diunggah, agar ruang simpan hemat
-// dan halaman cepat dibuka di HP. Sisi terpanjang maksimal 1600 px.
-// Gambar biasa disimpan sebagai JPG; gambar berlatar transparan disimpan sebagai WEBP agar tetap transparan.
+// Memperkecil dan mengompres foto di perangkat sebelum diunggah, agar ruang simpan hemat
+// dan galeri cepat dibuka di HP. Sisi terpanjang maksimal 1600 px, disimpan sebagai JPG.
 const MAX_SIDE = 1600;
 const QUALITY = 0.8;
 
@@ -12,14 +11,6 @@ const loadImage = (file) => new Promise((resolve, reject) => {
   image.src = url;
 });
 
-const hasTransparency = (context, width, height) => {
-  const { data } = context.getImageData(0, 0, width, height);
-  for (let index = 3; index < data.length; index += 4) if (data[index] < 250) return true;
-  return false;
-};
-
-const toBlob = (canvas, type) => new Promise((resolve) => canvas.toBlob(resolve, type, QUALITY));
-
 export async function compressImage(file) {
   if (!file || !/^image\/(jpeg|png|webp)$/.test(file.type)) return file;
   try {
@@ -29,13 +20,12 @@ export async function compressImage(file) {
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     const context = canvas.getContext('2d');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const transparent = file.type !== 'image/jpeg' && hasTransparency(context, canvas.width, canvas.height);
-    const blob = await toBlob(canvas, transparent ? 'image/webp' : 'image/jpeg');
-    // Peramban yang tidak bisa membuat WEBP mengembalikan PNG; keduanya tetap transparan.
-    if (!blob || blob.size >= file.size || !/^image\/(jpeg|png|webp)$/.test(blob.type)) return file;
-    const extension = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
-    return new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'foto'}.${extension}`, { type: blob.type });
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', QUALITY));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'foto'}.jpg`, { type: 'image/jpeg' });
   } catch {
     return file;
   }
