@@ -23,6 +23,11 @@ export function RichTextEditor({
   const lastHtmlRef = useRef('');
 
   useEffect(() => {
+    // New lines become real paragraphs (<p>) instead of <div>.
+    try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch { /* not supported */ }
+  }, []);
+
+  useEffect(() => {
     const el = editorRef.current;
     if (!el) return;
     const normalized = value ? sanitizeRichHtml(plainTextToHtml(value)) : '';

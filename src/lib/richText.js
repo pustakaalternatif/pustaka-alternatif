@@ -104,6 +104,64 @@ export function sanitizeRichHtml(value) {
   return container.innerHTML;
 }
 
+const ARTICLE_BLOCK_TAGS = new Set(['P', 'DIV', 'UL', 'OL', 'BLOCKQUOTE', 'H2', 'H3', 'H4']);
+
+// Turns any saved article body (plain text, <p> paragraphs, or the <div>/<br>
+// lines a contentEditable produces) into the same clean list of paragraphs,
+// so every article gets the same reading styles.
+export function articleHtml(value) {
+  const sanitized = sanitizeRichHtml(value);
+  if (!sanitized || typeof document === 'undefined') return sanitized;
+  const source = document.createElement('div');
+  source.innerHTML = sanitized;
+  const out = document.createElement('div');
+  let current = null;
+
+  const close = () => {
+    if (!current) return;
+    while (current.lastChild && current.lastChild.nodeName === 'BR') current.removeChild(current.lastChild);
+    while (current.firstChild && current.firstChild.nodeName === 'BR') current.removeChild(current.firstChild);
+    if ((current.textContent || '').replace(/\u00a0/g, ' ').trim()) out.appendChild(current);
+    current = null;
+  };
+  const ensure = () => {
+    if (!current) current = document.createElement('p');
+    return current;
+  };
+  const walk = (nodes) => {
+    Array.from(nodes).forEach((node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (!current && !(node.textContent || '').trim()) return;
+        ensure().appendChild(node.cloneNode(true));
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      const tag = node.tagName.toUpperCase();
+      if (tag === 'BR') {
+        if (!current) return;
+        if (current.lastChild && current.lastChild.nodeName === 'BR') close();
+        else current.appendChild(document.createElement('br'));
+        return;
+      }
+      if (tag === 'P' || tag === 'DIV') {
+        close();
+        walk(node.childNodes);
+        close();
+        return;
+      }
+      if (ARTICLE_BLOCK_TAGS.has(tag)) {
+        close();
+        if ((node.textContent || '').trim()) out.appendChild(node.cloneNode(true));
+        return;
+      }
+      ensure().appendChild(node.cloneNode(true));
+    });
+  };
+  walk(source.childNodes);
+  close();
+  return out.innerHTML;
+}
+
 export function sanitizeInlineHtml(value) {
   const sanitized = sanitizeRichHtml(value);
   if (!sanitized) return '';

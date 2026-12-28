@@ -77,7 +77,7 @@ import {
 } from './lib/backend.js';
 import { RichTextEditor } from './components/RichTextEditor.jsx';
 import { ActivitiesPage, ActivityRecapPage, AdminActivities } from './components/Kegiatan.jsx';
-import { hasHtmlTags, sanitizeInlineHtml, sanitizeRichHtml, stripHtml } from './lib/richText.js';
+import { articleHtml, hasHtmlTags, sanitizeInlineHtml, sanitizeRichHtml, stripHtml } from './lib/richText.js';
 import { cleanStoreUrl, comparePublish, isFullPublishDate, publishDateLabel, publishYear, storeLinksFor } from './lib/bookMeta.js';
 
 const image = (name) => `/assets/${name}`;
@@ -1274,9 +1274,7 @@ function IdeaDetailPage({ item, navigate }) {
   const bodyPlain = stripHtml(body);
   const wordCount = item.wordCount || bodyPlain.split(/\s+/).filter(Boolean).length;
   const readingMinutes = Math.max(1, Math.ceil(wordCount / 220));
-  const renderedBody = hasHtmlTags(body)
-    ? <article className="idea-detail-copy rich-content" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(body) }} />
-    : <article className="idea-detail-copy">{body.split(/\n\s*\n/).filter((paragraph) => paragraph.trim()).map((paragraph, index) => <p key={index}>{paragraph}</p>)}</article>;
+  const renderedBody = <article className="idea-detail-copy rich-content" dangerouslySetInnerHTML={{ __html: articleHtml(body) }} />;
   return <div className="idea-detail-page">
     <section className="idea-detail-hero section-shell"><button className="text-button" onClick={() => navigate('/ruang-ide')}><ArrowLeft size={15} /> Kembali ke Ruang Ide</button><div className="idea-detail-heading"><span className="eyebrow">Ruang Ide / Esai</span><h1>{item.title}</h1><div className="idea-detail-meta"><span>{item.author || 'Mun’im Sirry'}</span>{item.date && <time dateTime={item.date}>{new Date(`${item.date}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</time>}<span>{readingMinutes} menit baca</span></div></div></section>
     <main className="idea-detail-main section-shell"><div className="idea-detail-layout"><figure className="idea-detail-image">{item.image ? <img src={item.image} alt={`Ilustrasi untuk ${item.title}`} /> : <span className="idea-image-placeholder">Ruang Ide</span>}</figure>{renderedBody}</div><aside className="idea-detail-share"><span>Bagikan tulisan ini</span><IdeaShareButtons item={item} /></aside></main>

@@ -4093,3 +4093,23 @@ textarea,
 .hero-category-link { display: inline; padding: 0; border: 0; background: none; color: #fff; font: inherit; font-weight: 600; text-align: inherit; text-decoration: underline; text-decoration-color: var(--coral); text-decoration-thickness: 1.5px; text-underline-offset: 4px; cursor: pointer; }
 .hero-category-link:hover, .hero-category-link:focus-visible { color: var(--coral); }
 .activities-page .ideas-list { scroll-margin-top: 96px; }
+
+/* Ruang Ide: semua tulisan (lama maupun baru) memakai gaya baca yang sama */
+.idea-detail-copy.rich-content p { margin: 0 0 25px; }
+.idea-detail-copy.rich-content p:last-child { margin-bottom: 0; }
+.idea-detail-copy li,
+.idea-detail-copy blockquote {
+  color: #000000;
+  font: 400 clamp(15px, 1.25vw, 18px)/1.9 var(--sans);
+  text-align: justify;
+  text-align-last: left;
+  text-justify: inter-word;
+  hyphens: auto;
+}
+.idea-detail-copy blockquote { font-style: italic; }
+.idea-detail-copy h2, .idea-detail-copy h3, .idea-detail-copy h4 { margin: 34px 0 14px; color: #000000; font-family: var(--sans); font-weight: 700; line-height: 1.35; }
+.idea-detail-copy h2 { font-size: clamp(20px, 1.8vw, 24px); }
+.idea-detail-copy h3, .idea-detail-copy h4 { font-size: clamp(17px, 1.5vw, 20px); }
+@media (max-width: 760px) {
+  .idea-detail-copy li, .idea-detail-copy blockquote { font-size: 15px; line-height: 1.8; }
+}
