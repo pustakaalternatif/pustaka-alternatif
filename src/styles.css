@@ -4113,3 +4113,13 @@ textarea,
 @media (max-width: 760px) {
   .idea-detail-copy li, .idea-detail-copy blockquote { font-size: 15px; line-height: 1.8; }
 }
+
+/* Gambar Ruang Ide dan galeri rekap selalu tampil utuh (tidak dipotong). */
+.idea-detail-image img { display: block; width: 100%; height: auto; max-height: 82vh; aspect-ratio: auto; object-fit: contain; }
+.ideas-page .idea-card-image { background: var(--paper-deep); }
+.ideas-page .idea-card-image img,
+.ideas-featured .idea-card-image img,
+.ideas-latest .idea-card-image img { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; object-fit: contain; }
+.ideas-page .idea-card-image { position: relative; overflow: hidden; }
+.idea-preview-box img { object-fit: contain !important; }
+.recap-gallery img { display: block; object-fit: contain; background: var(--paper-deep); }
